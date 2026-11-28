@@ -4,13 +4,17 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import * as api from '../api.js'
+import { roleLabel, roleBlurb, levelBlurb } from '../utils/roles.js'
 
 const MIN_PASSWORD = 8
 
-const ROLE_BLURB = {
-  Requester:  'You can file tickets and follow your own.',
-  Technician: 'You can pick up, work, and close any ticket.',
-  Both:       'Full admin — you manage users and the knowledge base.',
+/* Stored plan id -> what it's called. Kept here rather than fetched: this
+   card shows a name, and loading the whole pricing table to render one word
+   would be a request for nothing. */
+const PLAN_NAMES = {
+  starter:      'Starter',
+  professional: 'Professional',
+  enterprise:   'Enterprise',
 }
 
 export default function Profile() {
@@ -87,8 +91,11 @@ export default function Profile() {
         <div>
           <h1 className="home-title">{user.name}</h1>
           <p className="home-subtitle">
-            <span className="navbar-role-badge">{user.role}</span>
-            {' '}{ROLE_BLURB[user.role]}
+            <span className="navbar-role-badge">{roleLabel(user.role)}</span>
+            {me?.tech_level && (
+              <> <span className="level-badge">{me.tech_level}</span></>
+            )}
+            {' '}{me?.tech_level ? levelBlurb(me.tech_level) : roleBlurb(user.role)}
           </p>
         </div>
       </div>
@@ -121,6 +128,25 @@ export default function Profile() {
             {savingMail ? 'Saving…' : 'Save Email'}
           </button>
         </form>
+      </section>
+
+      {/* Subscription */}
+      <section className="profile-card">
+        <h2 className="chart-title">Plan</h2>
+        <p className="profile-hint">
+          What this account is subscribed to. Nothing is restricted on any
+          plan in this demonstration — see the pricing page for what that
+          means.
+        </p>
+
+        <div className="profile-plan">
+          <span className={`plan-pill plan-pill-${me?.plan || 'starter'}`}>
+            {PLAN_NAMES[me?.plan] || 'Starter'}
+          </span>
+          <Link to="/pricing" className="btn btn-secondary btn-sm">
+            Compare plans
+          </Link>
+        </div>
       </section>
 
       {/* Password */}

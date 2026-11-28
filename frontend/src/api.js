@@ -167,42 +167,22 @@ export const updateUserEmail = (id, email) =>
 export const updateUserRole = (id, role) =>
   request(`/users/${id}/role`, { method: 'PUT', body: JSON.stringify({ role }) })
 
-// ── Careers ───────────────────────────────────────────────────────── //
+// ── Subscription plans ────────────────────────────────────────────── //
 
-/* The first three need no token: an applicant has no account yet. */
+/* The plan list is public — the pricing page is readable signed out. */
+export const listPlans = () => request('/plans')
 
-export const listJobs = () => request('/jobs')
+export const getMyPlan = () => request('/account/plan')
 
-export const getJob = (slug) => request(`/jobs/${encodeURIComponent(slug)}`)
+export const setMyPlan = (plan) =>
+  request('/account/plan', { method: 'POST', body: JSON.stringify({ plan }) })
 
-export const submitApplication = (body) =>
-  request('/applications', { method: 'POST', body: JSON.stringify(body) })
+export const setUserPlan = (id, plan) =>
+  request(`/users/${id}/plan`, { method: 'PATCH', body: JSON.stringify({ plan }) })
 
-/* Review side — staff only. */
-
-export const listApplications = (status = '') =>
-  request(`/applications${status ? `?status=${encodeURIComponent(status)}` : ''}`)
-
-export const getApplication = (id) => request(`/applications/${id}`)
-
-export const reviewApplication = (id, body) =>
-  request(`/applications/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
-
-export const hireApplicant = (id) =>
-  request(`/applications/${id}/hire`, { method: 'POST' })
-
-/* Postings — admin only. */
-
-export const listAllJobs = () => request('/admin/jobs')
-
-export const createJob = (body) =>
-  request('/admin/jobs', { method: 'POST', body: JSON.stringify(body) })
-
-export const updateJob = (id, body) =>
-  request(`/admin/jobs/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
-
-export const toggleJob = (id) =>
-  request(`/admin/jobs/${id}/toggle`, { method: 'POST' })
+/* Technician level — descriptive, admin-set. */
+export const setUserLevel = (id, tech_level) =>
+  request(`/users/${id}/level`, { method: 'PATCH', body: JSON.stringify({ tech_level }) })
 
 // ── Terms of service ──────────────────────────────────────────────── //
 

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import * as api from '../api.js'
+import { roleLabel } from '../utils/roles.js'
 import EmptyState from '../components/EmptyState.jsx'
 import { SkeletonTicketList } from '../components/Skeleton.jsx'
 import { smartTime, isOverdue, dueLabel, fullTimestamp } from '../utils/dates.js'
@@ -229,7 +230,7 @@ export default function Dashboard() {
         <div>
           <h1 className="home-title">Tickets</h1>
           <p className="home-subtitle">
-            Signed in as {user.name} ({user.role})
+            Signed in as {user.name} ({roleLabel(user.role)})
           </p>
         </div>
         <Link to="/new" className="btn btn-primary">＋ New Ticket</Link>

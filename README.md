@@ -147,39 +147,43 @@ ticket state machine — live in `docs/diagrams/`, as Mermaid sources with
 rendered SVGs beside them. See `docs/diagrams/README.md` for what each one
 covers and how to regenerate them.
 
-### Careers and hiring
+### Subscription plans
 
-A public careers board at `/careers`, a page per posting, and an application
-form. None of it needs an account — an applicant doesn't have one yet, which
-makes `POST /applications` the only unauthenticated write in the application.
-It is capped at three open applications per email address and every field is
-length-bounded.
+Three tiers — Starter, Professional, Enterprise — defined as `PLANS` in
+`main.py` rather than in a table, because they are product copy rather than
+data: a price that lives in the database is a price that can disagree with the
+pricing page.
 
-Hiring does **not** create an account. `POST /applications/{id}/hire` issues a
-single-use invite code for the role the posting advertises (`grants_role` on
-the posting, so the code can't drift from what was advertised) and emails it.
-The new hire registers themselves and redeems it — the same path every other
-technician takes. Creating an account for them would mean inventing a password
-and emailing it.
+`GET /plans` is public so `/pricing` renders signed out. Each account stores a
+`plan`, changeable by the account holder from the pricing page or their
+profile, and by an admin from the user list.
 
-**What the form deliberately does not ask, and why.** These are not oversights;
-putting any of them back should be a decision:
+**Nothing is enforced.** No feature is gated, no limit is checked, no payment
+is taken. Everything listed as unavailable on Starter is available to
+everyone. The pricing page says so in as many words, and if enforcement is
+ever added, that note and the comment above `PLANS` are the first two things
+that should change.
 
-| Not collected | Why |
-|---|---|
-| Social Security number | Post-offer only, for the I-9 and background check. On a public demo it would put a real number in a database the shared admin login can read. |
-| Date of birth | Age-discrimination exposure with no pre-offer purpose. "18 or over" answers the real question. |
-| Criminal history | Illinois' Job Opportunities for Qualified Applicants Act bars asking at the application stage. |
-| Disability | The ADA bars pre-offer disability inquiries. The permitted questions — can you perform the essential functions, and do you need accommodation to interview — are asked instead. |
+### Technician levels
 
-**EEO data is segregated structurally, not visually.** Voluntary
-self-identification goes to `application_eeo`, a different table, written at
-submission and never joined back. `ApplicationOut` — the schema the review
-endpoints serialise into — has no field for it, so the reviewer's view cannot
-leak it even by mistake. Every self-identification question defaults to
-declining.
+`tech_level` on a user is one of Level 1, Level 2, Level 3 or Manager, set by
+an admin and shown on profiles and in the messenger's people picker. It is
+**descriptive only** — permissions come from `role` and only from `role`, so a
+Manager and a Level 1 technician can do exactly the same things. Users don't
+carry one; the endpoint rejects the attempt.
 
-None of this is legal advice and none of it has been reviewed by a lawyer.
+### Role vocabulary
+
+The database stores `Requester`, `Technician` and `Both`. The interface shows
+**User**, **Technician** and **Admin**. The stored values never change,
+because roughly two dozen permission checks compare against them — including
+the common `role !== 'Requester'` test for "is this person staff" — and
+missing one while renaming would silently promote every user. All translation
+happens in `frontend/src/utils/roles.js`.
+
+Note that "Requester" also survives as a *ticket* field, meaning the person
+who raised that ticket. That is a different thing from the role and keeps its
+own name.
 
 ### Terms of service
 
@@ -440,6 +444,7 @@ ticket_app/
         ├── utils/
         │   └── dates.js         UTC → local time formatting
         ├── pages/
+        │   ├── Pricing.jsx      Three-tier pricing page
         │   ├── Terms.jsx        Public terms page
         │   ├── TermsContent.jsx The terms themselves, shared with the gate
         │   ├── Landing.jsx      Public marketing page
@@ -606,13 +611,10 @@ All endpoints except `/auth/register` and `/auth/login` require a bearer token.
 | `POST` | `/chat/conversations/{id}/messages` | Send. A staff reply claims an unclaimed thread |
 | `GET`  | `/terms/status` | What this account has accepted, and whether it owes the current version |
 | `POST` | `/terms/accept` | Record acceptance of the version that is current server-side |
-| `GET`  | `/jobs` | Open postings. Public |
-| `GET`  | `/jobs/{slug}` | One posting. Public |
-| `POST` | `/applications` | Submit an application. Public, rate-capped |
-| `GET`  | `/applications` | Review list. Staff |
-| `PATCH`| `/applications/{id}` | Status and reviewer notes. Staff |
-| `POST` | `/applications/{id}/hire` | Mark hired, issue the invite code. Admin |
-| `GET`/`POST`/`PATCH` | `/admin/jobs` | Manage postings. Admin |
+| `GET`  | `/plans` | The three tiers. Public |
+| `GET`/`POST` | `/account/plan` | Read or change your own plan |
+| `PATCH`| `/users/{id}/plan` | Set someone's plan. Admin |
+| `PATCH`| `/users/{id}/level` | Set a technician's level. Admin |
 | `POST` | `/chat/purge` | Admin only. Runs the retention sweep on demand |
 | `POST` | `/chat/conversations/{id}/close` | Staff close queue threads; either person closes a direct one |
 | `GET` | `/announcements/current` | The pinned notice, or null. Any signed-in user |

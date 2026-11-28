@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import QRCode from 'qrcode'
 import * as api from '../api.js'
+import { roleLabel } from '../utils/roles.js'
 import { useToast } from '../context/ToastContext.jsx'
 import { useConfirm } from '../context/ConfirmContext.jsx'
 import { formatDate, fullTimestamp } from '../utils/dates.js'
@@ -121,7 +122,7 @@ export default function InviteManager() {
               <div className="issued-code">{issued.code}</div>
               <p className="issued-hint">
                 They can scan the QR, or sign in and enter the code on the
-                Redeem page. It unlocks <strong>{issued.role}</strong> access
+                Redeem page. It unlocks <strong>{roleLabel(issued.role)}</strong> access
                 {issued.target_user && <> for <strong>{issued.target_user}</strong> only</>}
                 {' '}and expires {formatDate(issued.expires_at)}.
               </p>
@@ -200,7 +201,7 @@ export default function InviteManager() {
                   <label htmlFor="inv-role">Grants</label>
                   <select id="inv-role" value={form.role} onChange={set('role')}>
                     <option value="Technician">Technician</option>
-                    <option value="Both">Admin (Both)</option>
+                    <option value="Both">Admin</option>
                   </select>
                 </div>
                 <div className="form-group">
@@ -248,7 +249,7 @@ export default function InviteManager() {
                       return (
                         <tr key={inv.id} className={state !== 'active' ? 'row-dim' : ''}>
                           <td><code className="invite-code-cell">{inv.code}</code></td>
-                          <td>{inv.role}</td>
+                          <td>{roleLabel(inv.role)}</td>
                           <td className="user-email">
                             {inv.target_user || inv.note || <span className="text-muted">anyone</span>}
                           </td>

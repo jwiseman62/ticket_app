@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import * as api from '../api.js'
 import { smartTime, fullTimestamp } from '../utils/dates.js'
+import { roleLabel } from '../utils/roles.js'
 
 /**
  * Poll intervals. Deliberately modest: the backend sleeps after 15 minutes
@@ -24,11 +25,6 @@ function useIsVisible() {
     return () => document.removeEventListener('visibilitychange', onChange)
   }, [])
   return visible
-}
-
-/** "Both" is this app's admin role; nobody says "both" out loud. */
-function roleLabel(role) {
-  return role === 'Both' ? 'Admin' : role
 }
 
 export default function ChatWidget() {
@@ -319,7 +315,9 @@ export default function ChatWidget() {
               <button key={p.name} type="button" className="chat-person"
                       onClick={() => composeTo(p.name)}>
                 <span className="chat-person-name">{p.name}</span>
-                <span className="chat-person-role">{roleLabel(p.role)}</span>
+                <span className="chat-person-role">
+                  {roleLabel(p.role)}{p.tech_level ? ` · ${p.tech_level}` : ''}
+                </span>
               </button>
             ))
           )}

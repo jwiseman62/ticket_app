@@ -10,7 +10,7 @@ const FEATURES = [
   {
     icon: '👥',
     title: 'Role-Based Access',
-    body: 'Requesters submit tickets, Technicians resolve them, and Admins oversee everything — each with the right permissions.',
+    body: 'Users submit tickets, Technicians resolve them, and Admins oversee everything — each with the right permissions.',
   },
   {
     icon: '🔔',
@@ -43,7 +43,7 @@ export default function Landing() {
       {/* Hero */}
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-badge">IT Help Desk</div>
+          <div className="hero-badge">Tech Help</div>
 
           <h1 className="hero-title">
             Manage IT tickets <br />
@@ -124,7 +124,7 @@ export default function Landing() {
             <div className="step">
               <div className="step-number">1</div>
               <h3 className="step-title">Register an account</h3>
-              <p className="step-body">Sign up in seconds. Pick your role — Requester, Technician, or Both.</p>
+              <p className="step-body">Sign up in seconds. Pick your role — User, Technician, or Admin.</p>
             </div>
             <div className="step-arrow">→</div>
             <div className="step">
@@ -167,7 +167,7 @@ export default function Landing() {
           <div className="footer-links">
             <Link to="/login">Sign In</Link>
             <Link to="/register">Register</Link>
-            <Link to="/careers">Careers</Link>
+            <Link to="/pricing">Pricing</Link>
             <Link to="/terms">Terms</Link>
           </div>
           <div className="footer-contact">

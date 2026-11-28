@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { DEMO_MODE, DEMO_ACCOUNTS, ping } from '../api.js'
 import * as api from '../api.js'
+import { roleLabel } from '../utils/roles.js'
 
 /** How long the API may take before we explain the delay to the visitor. */
 const WAKE_NOTICE_AFTER_MS = 2500
@@ -172,7 +173,7 @@ export default function Login() {
                   disabled={loading}
                   onClick={() => handleDemo(a)}
                 >
-                  <span className="demo-account-role">{a.role}</span>
+                  <span className="demo-account-role">{roleLabel(a.role)}</span>
                   <span className="demo-account-blurb">{a.blurb}</span>
                   <span className="demo-account-user">{a.username}</span>
                 </button>

@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import * as api from '../api.js'
+import { roleLabel } from '../utils/roles.js'
 
 /**
  * Where a technician lands after scanning the QR.
@@ -40,7 +41,7 @@ export default function Redeem() {
     try {
       const updated = await api.redeemInvite(submitted)
       setResult(updated)
-      toast.success(`You are now a ${updated.role}.`)
+      toast.success(`You are now a ${roleLabel(updated.role)}.`)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -53,7 +54,7 @@ export default function Redeem() {
     return (
       <div className="auth-page">
         <div className="auth-card">
-          <h1 className="auth-title">Tech Help</h1>
+          <h1 className="auth-title">🎫 IT Ticket System</h1>
           <h2 className="auth-subtitle">Access Code</h2>
           <div className="alert alert-info-soft">
             Sign in first, then this code will unlock your technician access.
@@ -82,7 +83,7 @@ export default function Redeem() {
       <div className="wizard-page">
         <div className="wizard-panel wizard-done">
           <div className="wizard-done-icon">🔓</div>
-          <h1 className="wizard-title">You're a {result.role}</h1>
+          <h1 className="wizard-title">You're a {roleLabel(result.role)}</h1>
           <p className="wizard-sub">
             Your access has been upgraded. <strong>Sign out and back in</strong> to
             load your new permissions — your current session still carries the old

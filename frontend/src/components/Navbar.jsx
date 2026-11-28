@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
+import { roleLabel } from '../utils/roles.js'
 import { useTheme } from '../context/ThemeContext.jsx'
 
 export default function Navbar() {
@@ -79,7 +80,7 @@ export default function Navbar() {
               <Link to="/profile" className="navbar-username" title="Your profile">
                 {user.name}
               </Link>
-              <span className="navbar-role-badge">{user.role}</span>
+              <span className="navbar-role-badge">{roleLabel(user.role)}</span>
               <button className="btn btn-ghost btn-sm" onClick={logout}>Sign Out</button>
             </div>
           </>

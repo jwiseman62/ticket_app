@@ -71,7 +71,7 @@ export default function Register() {
                 onClick={() => setForm((p) => ({ ...p, accountType: 'Requester' }))}
               >
                 <span className="account-type-icon">🙋</span>
-                <span className="account-type-label">Requester</span>
+                <span className="account-type-label">User</span>
                 <span className="account-type-blurb">I need help with something</span>
               </button>
               <button

@@ -1,21 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import * as api from '../api.js'
+import { ROLE_VALUES, TECH_LEVELS, canHaveLevel, roleLabel, roleBlurb } from '../utils/roles.js'
 
-const ROLES = ['Requester', 'Technician', 'Both']
+// Stored values, not labels — see utils/roles.js for why these never change.
+const ROLES = ROLE_VALUES
 const MIN_PASSWORD = 8
 const BLANK_DRAFT = { name: '', email: '', password: '', role: 'Requester' }
-
-const ROLE_LABEL = {
-  Requester:  'Requester',
-  Technician: 'Technician',
-  Both:       'Admin',
-}
-
-const ROLE_HELP = {
-  Requester:  'Can file and view their own tickets',
-  Technician: 'Can work, close, and delete any ticket',
-  Both:       'Full admin — manages users and the knowledge base',
-}
 
 /**
  * NOTE: this component deliberately uses no window.prompt / window.confirm.
@@ -134,6 +124,22 @@ export default function UserManagement({ currentUser }) {
     }
   }
 
+  async function handleLevelChange(user, tech_level) {
+    if (tech_level === (user.tech_level || '')) return
+    setBusyId(user.id)
+    try {
+      const updated = await api.setUserLevel(user.id, tech_level)
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+      flash(tech_level
+        ? `${user.name} is now ${tech_level}.`
+        : `Cleared ${user.name}'s level.`)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   // ── Password ──────────────────────────────────────────────────── //
 
   async function submitPassword(user) {
@@ -184,7 +190,7 @@ export default function UserManagement({ currentUser }) {
       setUsers((prev) => [...prev, created].sort((a, b) => a.id - b.id))
       setCreating(false)
       setDraft(BLANK_DRAFT)
-      flash(`Created ${created.name} as ${ROLE_LABEL[created.role]}.`)
+      flash(`Created ${created.name} as ${roleLabel(created.role)}.`)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -222,7 +228,7 @@ export default function UserManagement({ currentUser }) {
 
         <div className="users-toolbar">
           <p className="modal-intro">
-            New sign-ups always start as Requesters. Grant Technician or Admin
+            New sign-ups always start as Users. Grant Technician or Admin
             access here, or create an account outright.
           </p>
           {!creating && (
@@ -269,13 +275,13 @@ export default function UserManagement({ currentUser }) {
                 <select value={draft.role}
                         onChange={(e) => setField('role', e.target.value)}>
                   {ROLES.map((r) => (
-                    <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                    <option key={r} value={r}>{roleLabel(r)}</option>
                   ))}
                 </select>
               </label>
             </div>
 
-            <p className="user-create-help">{ROLE_HELP[draft.role]}</p>
+            <p className="user-create-help">{roleBlurb(draft.role)}</p>
 
             {/* Shown in the clear on purpose: the admin has to pass it on,
                 and it is meant to be changed on first sign-in. */}
@@ -313,6 +319,8 @@ export default function UserManagement({ currentUser }) {
                 <th>Name</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>Level</th>
+                <th>Plan</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -370,11 +378,36 @@ export default function UserManagement({ currentUser }) {
                       <select
                         value={u.role}
                         disabled={busy || isLastAdmin}
-                        title={isLastAdmin ? 'Promote another admin first' : ROLE_HELP[u.role]}
+                        title={isLastAdmin ? 'Promote another admin first' : roleBlurb(u.role)}
                         onChange={(e) => handleRoleChange(u, e.target.value)}
                       >
-                        {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                        {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
                       </select>
+                    </td>
+
+                    {/* Level is descriptive — it changes nothing about what
+                        this person can do, so Users simply don't have one. */}
+                    <td>
+                      {canHaveLevel(u.role) ? (
+                        <select
+                          value={u.tech_level || ''}
+                          disabled={busy}
+                          onChange={(e) => handleLevelChange(u, e.target.value)}
+                        >
+                          <option value="">— none —</option>
+                          {TECH_LEVELS.map((l) => (
+                            <option key={l} value={l}>{l}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="user-cell-muted">—</span>
+                      )}
+                    </td>
+
+                    <td>
+                      <span className={`plan-pill plan-pill-${u.plan || 'starter'}`}>
+                        {u.plan || 'starter'}
+                      </span>
                     </td>
 
                     <td className="user-actions">

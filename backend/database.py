@@ -100,9 +100,6 @@ _INDEXES = [
     ("ix_tickets_ref",        "tickets", "ref"),
     ("ix_tickets_closed_at",  "tickets", "closed_at"),
     ("ix_tickets_deleted_at", "tickets", "deleted_at"),
-    ("ix_applications_status",       "applications", "status"),
-    ("ix_applications_submitted_at", "applications", "submitted_at"),
-    ("ix_applications_job_id",       "applications", "job_id"),
 ]
 
 # conversations predates direct messaging, when every thread was a requester
@@ -124,6 +121,8 @@ _USER_COLUMNS = {
     "last_login":        "VARCHAR DEFAULT ''",
     "terms_version":     "VARCHAR DEFAULT ''",
     "terms_accepted_at": "VARCHAR DEFAULT ''",
+    "tech_level":        "VARCHAR DEFAULT ''",
+    "plan":              "VARCHAR DEFAULT 'starter'",
 }
 
 _ATTACHMENT_COLUMNS = {
