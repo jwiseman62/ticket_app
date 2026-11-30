@@ -1722,12 +1722,22 @@ a.stat-card:hover {
 }
 
 .footer-inner {
-  display: flex;
+  /* Grid, not flex with space-between.
+     The three blocks have very different widths — "Tech Help" is ~68px and
+     "Built by Jefferson Wiseman · LinkedIn" is ~228px — and space-between
+     centres the middle item in the space LEFT OVER, not in the container.
+     That pushed the links left by half the difference, about 80px.
+     Equal 1fr flanks make the middle column sit at the true centre no
+     matter what the sides contain. */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: .75rem;
 }
+
+/* The first column fills from the left, the last from the right, so the
+   outer edges still align with the container. */
+.footer-inner > .footer-contact { justify-self: end; }
 
 .footer-brand {
   font-size: .875rem;
@@ -5164,11 +5174,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   /* Stacked, the three groups need to read top-to-bottom rather than
      spreading across a line that isn't wide enough for them. */
   .footer-inner {
-    flex-direction: column;
-    align-items: center;
+    grid-template-columns: 1fr;
+    justify-items: center;
     text-align: center;
     gap: .85rem;
   }
+
+  /* Stacked, there is no right-hand side to align to. */
+  .footer-inner > .footer-contact { justify-self: center; }
 
   .footer-contact { justify-content: center; gap: .85rem; }
 }
