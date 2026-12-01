@@ -44,6 +44,17 @@ export default function Navbar() {
               {label}
             </Link>
           ))}
+
+          {/* The "＋ Get help" button in the right-hand cluster is hidden
+              once the bar collapses, so the action moves into the menu
+              rather than disappearing. CSS shows exactly one of the two. */}
+          <Link
+            to="/new"
+            className="nav-link nav-link-cta"
+            onClick={() => setOpen(false)}
+          >
+            ＋ Get help
+          </Link>
         </div>
       )}
 
@@ -80,14 +91,12 @@ export default function Navbar() {
               <Link to="/profile" className="navbar-username" title="Your profile">
                 {user.name}
               </Link>
-              <>
-            {user.company && (
-              <span className="navbar-company" title="Signed in to this company">
-                {user.company}
-              </span>
-            )}
-            <span className="navbar-role-badge">{roleLabel(user.role)}</span>
-          </>
+              {user.company && (
+                <span className="navbar-company" title="Signed in to this company">
+                  {user.company}
+                </span>
+              )}
+              <span className="navbar-role-badge">{roleLabel(user.role)}</span>
               <button className="btn btn-ghost btn-sm" onClick={logout}>Sign Out</button>
             </div>
           </>

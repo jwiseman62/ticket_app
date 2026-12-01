@@ -333,13 +333,13 @@ export default function UserManagement({ currentUser }) {
 
                 return [
                   <tr key={u.id} className={busy ? 'row-busy' : ''}>
-                    <td>
+                    <td data-label="Name" className="user-name-cell">
                       {u.name}
                       {isSelf && <span className="self-tag">you</span>}
                     </td>
 
                     {/* Email — inline editable */}
-                    <td className="user-email">
+                    <td className="user-email" data-label="Email">
                       {editingId === u.id ? (
                         <div className="email-editor">
                           <input
@@ -374,7 +374,7 @@ export default function UserManagement({ currentUser }) {
                       )}
                     </td>
 
-                    <td>
+                    <td data-label="Role">
                       <select
                         value={u.role}
                         disabled={busy || isLastAdmin}
@@ -387,7 +387,7 @@ export default function UserManagement({ currentUser }) {
 
                     {/* Level is descriptive — it changes nothing about what
                         this person can do, so Users simply don't have one. */}
-                    <td>
+                    <td data-label="Level">
                       {canHaveLevel(u.role) ? (
                         <select
                           value={u.tech_level || ''}
@@ -404,13 +404,13 @@ export default function UserManagement({ currentUser }) {
                       )}
                     </td>
 
-                    <td>
+                    <td data-label="Plan">
                       <span className={`plan-pill plan-pill-${u.plan || 'starter'}`}>
                         {u.plan || 'starter'}
                       </span>
                     </td>
 
-                    <td className="user-actions">
+                    <td className="user-actions" data-label="Actions">
                       <button
                         className="btn btn-sm btn-secondary" disabled={busy}
                         onClick={() =>
@@ -435,7 +435,7 @@ export default function UserManagement({ currentUser }) {
                   /* Password panel */
                   openPanel === 'password' && (
                     <tr key={`${u.id}-pw`} className="panel-row">
-                      <td colSpan={4}>
+                      <td colSpan={6}>
                         <div className="row-panel">
                           <div className="row-panel-title">
                             Set a new password for <strong>{u.name}</strong>
@@ -470,7 +470,7 @@ export default function UserManagement({ currentUser }) {
                   /* Delete confirmation panel */
                   openPanel === 'delete' && (
                     <tr key={`${u.id}-del`} className="panel-row">
-                      <td colSpan={4}>
+                      <td colSpan={6}>
                         <div className="row-panel row-panel-danger">
                           <div className="row-panel-title">
                             Delete <strong>{u.name}</strong>?

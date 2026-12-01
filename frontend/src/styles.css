@@ -604,7 +604,12 @@ body { overflow: auto; height: auto; min-height: 100vh; }
   display: flex;
   align-items: center;
   gap: .25rem;
-  flex: 1;
+  flex: 1 1 auto;
+  /* A flex item's default min-width is `auto`, which means "never shrink
+     below your content". Without this the link row pushes the bar wider
+     than the screen, and because the bar's background only paints its own
+     box you get the band that stops halfway across. */
+  min-width: 0;
 }
 
 .nav-link {
@@ -615,6 +620,8 @@ body { overflow: auto; height: auto; min-height: 100vh; }
   color: var(--text-muted);
   text-decoration: none;
   transition: background .15s, color .15s;
+  /* The bar is a fixed height, so a label that wraps spills out of it. */
+  white-space: nowrap;
 }
 .nav-link:hover  { background: var(--surface-2); color: var(--text); }
 .nav-link.active { background: var(--accent-tint); color: var(--primary); font-weight: 600; }
@@ -624,10 +631,13 @@ body { overflow: auto; height: auto; min-height: 100vh; }
   align-items: center;
   gap: .6rem;
   margin-left: auto;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
-.navbar-username   { font-size: .8rem; font-weight: 600; color: var(--text); }
+.navbar-username   {
+  font-size: .8rem; font-weight: 600; color: var(--text);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .navbar-role-badge {
   font-size: .65rem; font-weight: 700; text-transform: uppercase;
   background: var(--accent-tint); color: var(--primary);
@@ -860,23 +870,10 @@ a.stat-card:hover {
   .recent-table  { display: none; }
   .recent-mobile { display: flex; }
 
-  /* Navbar collapses to hamburger */
-  .navbar-links {
-    display: none;
-    position: absolute;
-    top: var(--navbar-h);
-    left: 0; right: 0;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    flex-direction: column;
-    padding: .5rem;
-    box-shadow: var(--shadow-md);
-    z-index: 39;
-  }
-  .navbar-links.open { display: flex; }
-  .navbar-hamburger  { display: block; }
-  .navbar-user .navbar-username,
-  .navbar-user .navbar-role-badge { display: none; }
+  /* The navbar collapse used to live here, at 640px. It now has its own
+     block at 1024px — see "NAVBAR — small screens" further down. Seven
+     links plus the company chip stopped fitting long before 640px, and a
+     bar that overflows makes the WHOLE PAGE scroll sideways. */
 
   /* Dashboard stacks vertically on mobile */
   .dashboard {
@@ -2388,13 +2385,18 @@ a.stat-card:hover {
    THEME TOGGLE + DARK MODE REFINEMENTS
 ══════════════════════════════════════════════════════════════════ */
 
-/* Right-hand navbar cluster */
+/* Right-hand navbar cluster.
+ *
+ * This is allowed to shrink. It used to be flex-shrink: 0, which was
+ * harmless when it held a toggle and a Sign Out button — then multi-tenancy
+ * added the company chip and it became the widest thing in the bar with no
+ * permission to give any of it back. */
 .navbar-right {
   display: flex;
   align-items: center;
   gap: .6rem;
   margin-left: auto;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 /* The user block no longer needs its own auto margin */
@@ -2560,10 +2562,116 @@ input.input-invalid:focus {
 
 .row-busy { opacity: .55; pointer-events: none; }
 
-@media (max-width: 640px) {
-  .user-email { display: none; }
-  .users-table th:nth-child(2) { display: none; }
-  .user-actions { flex-direction: column; gap: .25rem; }
+/* ── The user list below tablet width ─────────────────────────────────
+ *
+ * Six columns — two of them dropdowns and one a pair of buttons — have a
+ * floor of roughly 550px however hard you squeeze them. The old rule here
+ * hid the email column and stacked the buttons, which bought about 90px
+ * and left the table 180px wider than a phone; the overflow pushed the
+ * whole document sideways, which is what made the navbar band stop short
+ * and the chat bubble sit in the middle of the page.
+ *
+ * So below 860px the table stops being a table. Each row becomes a card
+ * and each cell becomes a labelled line, with the label coming from the
+ * `data-label` attribute on the <td> — the same content, no horizontal
+ * scrolling, and the email column can come back.
+ *
+ * This matches what the dashboard already does with .recent-table /
+ * .recent-mobile; the difference is that here one set of markup serves
+ * both layouts, so there is nothing to keep in sync.
+ *
+ * 860px rather than a rounder number because the table's own floor is
+ * about 822px once page padding is counted — measured, not guessed. Below
+ * that it overflowed; 720px left iPad portrait (768px) still broken.
+ */
+@media (max-width: 860px) {
+  .users-table,
+  .users-table tbody,
+  .users-table tr,
+  .users-table td {
+    display: block;
+    width: 100%;
+  }
+
+  /* Hidden outright rather than visually hidden: setting display:block on
+     the rows and cells above already drops the table semantics a screen
+     reader would use the header row for, so keeping it around would only
+     announce six headings that belong to nothing. The per-cell labels
+     below carry the meaning instead. */
+  .users-table thead { display: none; }
+
+  .users-table tr {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: .25rem .8rem .55rem;
+    margin-bottom: .6rem;
+  }
+
+  .users-table td {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    align-items: center;
+    gap: .75rem;
+    padding: .4rem 0;
+    border-bottom: 1px solid var(--border-subtle, var(--border));
+  }
+  .users-table tr td:last-child { border-bottom: none; }
+
+  .users-table td::before {
+    content: attr(data-label);
+    font-size: .68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-muted);
+  }
+
+  /* The name heads the card rather than sitting in a labelled row, with
+     the "you" tag beside it instead of stacked under it. */
+  .users-table td.user-name-cell {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: 1rem;
+    font-weight: 700;
+    padding-top: .6rem;
+  }
+  .users-table td.user-name-cell::before { content: none; }
+  .users-table td.user-name-cell .self-tag { flex: 0 0 auto; }
+
+  /* The old rule hid this column; a card has room for it. The 190px cap
+     is there to stop a long address stretching a TABLE column — in a card
+     the cell is already bounded by the card, so it only truncates text
+     that would have fitted. */
+  .users-table td.user-email { max-width: none; overflow: visible; }
+  .email-edit { max-width: 100%; }
+  .email-editor { min-width: 0; }
+  .email-editor input { min-width: 0; }
+
+  .users-table select { width: 100%; }
+
+  /* Label, then the buttons sharing what is left, rather than the second
+     button dropping onto a line of its own. */
+  .users-table td.user-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem;
+  }
+  .users-table td.user-actions::before { flex: 0 0 5rem; }
+  .users-table td.user-actions .btn { flex: 1 1 6rem; }
+
+  /* The expanding panels span the card, so they keep neither a label nor
+     the two-column grid. */
+  .panel-row { padding: 0; border: none; background: none; margin-bottom: .6rem; }
+  .panel-row td {
+    display: block;
+    border-bottom: none;
+    padding: 0 !important;
+  }
+  .panel-row td::before { content: none; }
+  .row-panel-fields { flex-direction: column; align-items: stretch; }
 }
 
 /* Inline email editing in user management */
@@ -3326,7 +3434,9 @@ input.input-invalid:focus {
 }
 .navbar-username:hover { color: var(--primary); border-bottom-color: var(--primary); }
 
-@media (max-width: 860px) {
+/* The CTA goes when the bar collapses; "Get help" moves into the menu
+   instead, so the action is never unreachable. See .nav-link-cta. */
+@media (max-width: 1024px) {
   .navbar-cta { display: none; }
 }
 
@@ -4426,8 +4536,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* Six nav links stopped fitting at laptop widths once Announcements was
    added. Tightening spacing and type between the mobile breakpoint and
    1200px keeps every label readable instead of truncating one or hiding it
-   behind a menu. */
-@media (min-width: 861px) and (max-width: 1200px) {
+   behind a menu. The lower bound follows the collapse breakpoint, which
+   moved from 640px to 1024px. */
+@media (min-width: 1025px) and (max-width: 1280px) {
   .navbar { padding: 0 .85rem; gap: .6rem; }
   .navbar-links { gap: .1rem; }
   .nav-link { padding: .35rem .5rem; font-size: .82rem; }
@@ -5668,7 +5779,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
-  max-width: 12rem;
+  /* Company names are arbitrary, so this is capped against the screen as
+     well as in absolute terms — "Northwind Traders" must not be the reason
+     the page scrolls sideways on a phone. */
+  max-width: min(12rem, 32vw);
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -5897,4 +6013,74 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .tour-foot { flex-direction: column-reverse; align-items: stretch; }
   .tour-actions { justify-content: space-between; }
   .tour-count { text-align: center; }
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   NAVBAR — SMALL SCREENS
+══════════════════════════════════════════════════════════════════ */
+/*
+   This block is last in the file on purpose. Every selector in it has the
+   same specificity as the base rule it overrides, so source order is what
+   decides — keeping it here means the collapse can't be quietly undone by
+   a rule added further up.
+
+   The breakpoint is 1024px, not 640px. Seven links, the company chip, the
+   role badge and Sign Out stop fitting somewhere around 1150px, and until
+   now the bar simply overflowed: an iPad in landscape showed the nav
+   wrapping onto a second line and the bar's background ending partway
+   across the screen. A navbar wider than the viewport also widens the
+   whole document, which is what makes an otherwise fine page scroll
+   sideways and sends fixed things — the chat bubble, toasts — adrift.
+*/
+
+@media (max-width: 1024px) {
+  .navbar-links {
+    display: none;
+    position: absolute;
+    top: var(--navbar-h);
+    left: 0; right: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-direction: column;
+    align-items: stretch;
+    padding: .5rem;
+    box-shadow: var(--shadow-md);
+    z-index: 39;
+    /* Long menus on a short landscape screen still have to be reachable. */
+    max-height: calc(100vh - var(--navbar-h));
+    overflow-y: auto;
+  }
+  .navbar-links.open { display: flex; }
+  .navbar-hamburger  { display: block; }
+
+  .navbar-links .nav-link { padding: .6rem .7rem; }
+
+  /* "Get help" only appears once the toolbar CTA has gone. */
+  .nav-link-cta {
+    margin-top: .25rem;
+    color: var(--primary);
+    font-weight: 600;
+    background: var(--accent-tint);
+    text-align: center;
+  }
+
+  /* The name is a link to the profile and the badge repeats the role; both
+     are worth less than the horizontal room they take. The company chip
+     stays, because with per-company usernames it is the only thing on
+     screen saying which tenant you are looking at. */
+  .navbar-user .navbar-username,
+  .navbar-user .navbar-role-badge { display: none; }
+}
+
+/* Above the collapse the menu link is redundant — the toolbar CTA is
+   showing instead. */
+@media (min-width: 1025px) {
+  .nav-link-cta { display: none; }
+}
+
+@media (max-width: 480px) {
+  .navbar { padding: 0 .75rem; gap: .5rem; }
+  .navbar-right { gap: .35rem; }
+  .navbar-company { margin-right: .15rem; }
 }
