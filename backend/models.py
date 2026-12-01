@@ -5,7 +5,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from database import Base
+from database import Base, TenantMixin
 
 # ══════════════════════ Validation rules ══════════════════════ #
 
@@ -54,22 +54,6 @@ def validate_email(value: str) -> str:
 #
 # Mapped[str] tells the checker what the attribute actually is. The database
 # schema produced is identical, so no migration is needed.
-
-
-class TenantMixin:
-    """Marks a table as belonging to a customer company.
-
-    This is not just a convenient place to put the column. database.py
-    registers a session-level filter against this mixin, so every SELECT
-    touching any model that inherits it is automatically narrowed to the
-    company in context — and raises if there is no company in context
-    rather than quietly returning everybody's rows.
-
-    The consequence worth knowing: you cannot read another company's data by
-    forgetting a filter, because there is no filter to forget. Even
-    session.get(Ticket, <another company's id>) returns None.
-    """
-    org_id: Mapped[int] = mapped_column(Integer, index=True, default=1)
 
 
 class OrganizationDB(Base):
@@ -128,6 +112,12 @@ class UserDB(TenantMixin, Base):
     # again on their next request.
     terms_version:     Mapped[str] = mapped_column(String, default="")
     terms_accepted_at: Mapped[str] = mapped_column(String, default="")
+
+    # When this account finished (or skipped) the welcome tour. Empty means
+    # they haven't seen it. Server-side rather than in the browser so it
+    # survives a new device and a cleared cache — the tour reappearing every
+    # time someone signs in on their phone would be worse than not having one.
+    onboarded_at:      Mapped[str] = mapped_column(String, default="")
 
     # ── Descriptive only ──
     # Where a technician sits on the team: Level 1-3 or Manager. Nothing in
@@ -345,6 +335,12 @@ class UserCreate(BaseModel):
     # — that is how a new customer onboards. If it does exist, the account
     # joins it as a User and an admin there can promote them.
     company: str = ""
+    # The plan to put the company on. Applied ONLY when this registration
+    # founds a new company; ignored entirely when joining an existing one,
+    # because the subscription belongs to the company and a new joiner must
+    # not be able to change their employer's tier by signing up. The server
+    # decides which case this is, not the form.
+    company_plan: str = "starter"
     # A request, not a grant. The server always creates the account as a
     # Requester; this only records what they asked for so an admin can see it.
     requested_role: str = ""
@@ -357,6 +353,11 @@ class UserCreate(BaseModel):
     _v_name  = field_validator("name")(validate_username)
     _v_email = field_validator("email")(validate_email)
     _v_pass  = field_validator("password")(validate_password)
+
+    @field_validator("company_plan")
+    @classmethod
+    def _plan_known(cls, v: str) -> str:
+        return _validate_plan(v)
 
 
 class InviteCreate(BaseModel):
@@ -614,6 +615,12 @@ VALID_TECH_LEVELS = ("", "Level 1", "Level 2", "Level 3", "Manager")
 VALID_PLANS = ("starter", "professional", "enterprise")
 
 
+def _validate_plan(v: str) -> str:
+    if v not in VALID_PLANS:
+        raise ValueError(f"Plan must be one of: {', '.join(VALID_PLANS)}")
+    return v
+
+
 class UserLevelUpdate(BaseModel):
     """Admin setting a technician's level. Display only."""
     tech_level: str
@@ -661,6 +668,7 @@ class UserOut(BaseModel):
     email: Optional[str] = ""
     requested_role: Optional[str] = ""
     tech_level: Optional[str] = ""
+    onboarded_at: Optional[str] = ""
 
     class Config:
         from_attributes = True

@@ -452,6 +452,18 @@ def _mark_signed_in(db: Session, user: UserDB) -> dict:
     return {"access_token": token, "token_type": "bearer",
             "role": user.role, "name": user.name,
             "company": org.name if org else "",
+            # Drives the first-run redirect: empty means they have not been
+            # shown the tour yet.
+            "onboarded": bool(str(user.onboarded_at or "")),
+            # Whoever founded the company is its administrator and its oldest
+            # account — registration creates the company and the account in
+            # the same request. Derived rather than stored: a column would be
+            # one more thing that can disagree with the rows around it.
+            "founded_company": (
+                user.role == "Both"
+                and (first := db.query(UserDB).order_by(UserDB.id).first()) is not None
+                and first.id == user.id
+            ),
             "company_slug": org.slug if org else "",
             "plan": org.plan if org else "starter",
             # Saves the client a round trip: it knows to show the acceptance
@@ -462,7 +474,7 @@ def _mark_signed_in(db: Session, user: UserDB) -> dict:
 
 # ═══════════════════════════ AUTH ═══════════════════════════ #
 
-@app.post("/auth/register", response_model=UserOut, status_code=201)
+@app.post("/auth/register", status_code=201)
 def register(body: UserCreate, db: Session = Depends(get_db)):
     """Create an account.
 
@@ -489,7 +501,12 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
         org = OrganizationDB(
             slug=org_slug(body.company),
             name=str(body.company).strip()[:80],
-            plan="starter",
+            # The plan the form asked for, but only because this
+            # registration is CREATING the company. Someone joining an
+            # existing one cannot change their employer's subscription by
+            # choosing a tier at signup — the field is simply not read
+            # below, whatever they sent.
+            plan=body.company_plan,
             created_at=utc_now_iso(),
         )
         db.add(org)
@@ -531,7 +548,23 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
     if user_needs_verification(user):
         issue_verification_code(db, user)
 
-    return user
+    # The client needs to know which of the two paths this took: whether it
+    # created the company (and is now its administrator, on the plan it
+    # chose) or joined one that already existed (where the plan it sent was
+    # ignored). The form cannot work this out on its own without an endpoint
+    # that reveals which companies exist, which is exactly what sign-in
+    # refuses to do.
+    return {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+        "requested_role": user.requested_role,
+        "tech_level": user.tech_level,
+        "company": org.name,
+        "founded_company": founding,
+        "company_plan": org.plan,
+    }
 
 
 def org_slug(text_value: str) -> str:
@@ -2443,6 +2476,29 @@ def _my_org(db: Session, user: UserDB) -> OrganizationDB:
     if not org:
         raise HTTPException(status_code=404, detail="Company not found")
     return org
+
+
+@app.post("/account/onboarded")
+def mark_onboarded(db: Session = Depends(get_db),
+                   current_user: UserDB = Depends(get_current_user)):
+    """Record that this account has seen the welcome tour.
+
+    Called when someone finishes it or skips it — both count. The tour is
+    not a thing to be completed, it is a thing to be offered once.
+    """
+    if not str(current_user.onboarded_at or ""):
+        current_user.onboarded_at = utc_now_iso()
+        db.commit()
+    return {"onboarded_at": current_user.onboarded_at}
+
+
+@app.post("/account/replay-tour")
+def replay_tour(db: Session = Depends(get_db),
+                current_user: UserDB = Depends(get_current_user)):
+    """Clear the flag so the tour shows again. Reachable from the profile."""
+    current_user.onboarded_at = ""
+    db.commit()
+    return {"onboarded_at": ""}
 
 
 @app.get("/account/plan")

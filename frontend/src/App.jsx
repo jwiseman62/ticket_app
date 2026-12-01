@@ -10,6 +10,7 @@ import TermsGate  from './components/TermsGate.jsx'
 import Landing   from './pages/Landing.jsx'
 import Terms     from './pages/Terms.jsx'
 import Pricing   from './pages/Pricing.jsx'
+import Welcome   from './pages/Welcome.jsx'
 import Login     from './pages/Login.jsx'
 import Register  from './pages/Register.jsx'
 import Home      from './pages/Home.jsx'
@@ -33,10 +34,17 @@ function PublicLayout({ children }) {
   )
 }
 
-// Auth pages (login/register) — redirect to dashboard if already logged in
+// Auth pages (login/register) — redirect away if already logged in.
+//
+// This is the ONLY place that decides where a signed-in person lands. The
+// login handler used to navigate as well, and lost the race: the moment
+// login() set the user, this component re-rendered and redirected first, so
+// first-time accounts went to the dashboard and never saw the tour.
 function AuthLayout({ children }) {
   const { user } = useAuth()
-  return !user ? children : <Navigate to="/dashboard" replace />
+  if (!user) return children
+  const landing = user.onboarded === false ? '/welcome' : '/dashboard'
+  return <Navigate to={landing} replace />
 }
 
 // Private pages — redirect to login if not authenticated
@@ -115,6 +123,8 @@ function AppRoutes() {
       <Route path="/register"  element={<AuthLayout><Register /></AuthLayout>} />
 
       {/* Private */}
+      {/* Not a gate: reachable, skippable, and replayable from the profile. */}
+      <Route path="/welcome"   element={<PrivateLayout><Welcome /></PrivateLayout>} />
       <Route path="/dashboard" element={<PrivateLayout><Home /></PrivateLayout>} />
       <Route path="/tickets"   element={<PrivateLayout><Dashboard /></PrivateLayout>} />
       <Route path="/tickets/:id" element={<PrivateLayout><TicketDetail /></PrivateLayout>} />

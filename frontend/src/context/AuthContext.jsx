@@ -38,6 +38,10 @@ export function AuthProvider({ children }) {
       company: data.company || '',
       companySlug: data.company_slug || '',
       plan: data.plan || 'starter',
+      // Anything that predates the tour is treated as already onboarded, so
+      // an older stored session doesn't suddenly get a tutorial.
+      onboarded: data.onboarded !== false,
+      foundedCompany: data.founded_company === true,
       // Older tokens and any response that predates this field are treated
       // as "unknown, assume fine" — the mount check below corrects it.
       termsRequired: data.terms_required === true,
@@ -54,6 +58,26 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('user')
     setUser(null)
     setTermsRequired(false)
+  }, [])
+
+  /** Called when the welcome tour is finished or skipped. */
+  const markOnboarded = useCallback(() => {
+    setUser((prev) => {
+      if (!prev) return prev
+      const next = { ...prev, onboarded: true }
+      localStorage.setItem('user', JSON.stringify(next))
+      return next
+    })
+  }, [])
+
+  /** Called from the profile to see the tour again. */
+  const resetOnboarded = useCallback(() => {
+    setUser((prev) => {
+      if (!prev) return prev
+      const next = { ...prev, onboarded: false }
+      localStorage.setItem('user', JSON.stringify(next))
+      return next
+    })
   }, [])
 
   /** Called by the gate once the server has recorded the acceptance. */
@@ -98,6 +122,8 @@ export function AuthProvider({ children }) {
       adoptSession,
       termsRequired,
       markTermsAccepted,
+      markOnboarded,
+      resetOnboarded,
     }}>
       {children}
     </AuthContext.Provider>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Link, useNavigate, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { DEMO_MODE, DEMO_ACCOUNTS, DEMO_COMPANIES, ping } from '../api.js'
 import * as api from '../api.js'
@@ -10,7 +10,6 @@ const WAKE_NOTICE_AFTER_MS = 2500
 
 export default function Login() {
   const { login, adoptSession } = useAuth()
-  const navigate     = useNavigate()
   const location     = useLocation()
   // Set by Register after a successful signup: "Account created. Please sign in."
   const notice       = location.state?.message
@@ -48,7 +47,9 @@ export default function Login() {
     setLoading(true)
     try {
       await login(org, user, pass)
-      navigate('/dashboard', { replace: true })
+      // No navigate here: AuthLayout redirects as soon as the user is set,
+      // and two things steering the same decision is how the tour got
+      // skipped in the first place.
     } catch (err) {
       // A correct password can still be refused pending a code. That's not
       // a failure to report — it's the next step.
@@ -70,8 +71,7 @@ export default function Login() {
     setLoading(true)
     try {
       const data = await api.verifyCode(challenge.username, code.trim())
-      adoptSession(data)
-      navigate('/dashboard', { replace: true })
+      adoptSession(data)   // AuthLayout takes it from here
     } catch (err) {
       setError(err.message)
     } finally {

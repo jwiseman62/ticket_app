@@ -152,12 +152,18 @@ export function login(company, username, password) {
   })
 }
 
-export const register = (company, name, email, password, requestedRole = '') =>
+export const register = (company, name, email, password, requestedRole = '',
+                         companyPlan = 'starter') =>
   request('/auth/register', {
     method: 'POST',
     body: JSON.stringify({ company, name, email, password,
-                           requested_role: requestedRole }),
+                           requested_role: requestedRole,
+                           company_plan: companyPlan }),
   })
+
+/** The three tiers, for the signup form. Fetched rather than hardcoded so a
+ *  price change in main.py can't leave this page quietly out of date. */
+export const listPlansPublic = () => request('/plans')
 
 // ── Invite codes ──────────────────────────────────────────────────── //
 
@@ -179,6 +185,12 @@ export const updateUserEmail = (id, email) =>
 
 export const updateUserRole = (id, role) =>
   request(`/users/${id}/role`, { method: 'PUT', body: JSON.stringify({ role }) })
+
+// ── Onboarding ────────────────────────────────────────────────────── //
+
+export const markOnboarded = () => request('/account/onboarded', { method: 'POST' })
+
+export const replayTour = () => request('/account/replay-tour', { method: 'POST' })
 
 // ── Subscription plans ────────────────────────────────────────────── //
 

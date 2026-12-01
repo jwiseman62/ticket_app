@@ -10,8 +10,9 @@ import re
 
 from datetime import datetime, timezone
 from sqlalchemy import event
-from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.orm import sessionmaker, DeclarativeBase, Session, with_loader_criteria
+from sqlalchemy import Integer, create_engine, inspect, text
+from sqlalchemy.orm import (sessionmaker, DeclarativeBase, Mapped,
+                            mapped_column, Session, with_loader_criteria)
 
 # ── Connection URL ──────────────────────────────────────────────── #
 
@@ -126,6 +127,10 @@ _USER_COLUMNS = {
     "terms_version":     "VARCHAR DEFAULT ''",
     "terms_accepted_at": "VARCHAR DEFAULT ''",
     "tech_level":        "VARCHAR DEFAULT ''",
+    # Existing accounts are marked as already onboarded by the data step in
+    # migrate(): people mid-way through using the app should not be handed a
+    # "welcome, here's how this works" tour.
+    "onboarded_at":      "VARCHAR DEFAULT ''",
 }
 
 _ATTACHMENT_COLUMNS = {
@@ -138,6 +143,22 @@ def _existing_columns(inspector, table: str) -> set:
     if not inspector.has_table(table):
         return set()
     return {col["name"] for col in inspector.get_columns(table)}
+
+
+class TenantMixin:
+    """Marks a table as belonging to a customer company.
+
+    This is not just a convenient place to put the column. database.py
+    registers a session-level filter against this mixin, so every SELECT
+    touching any model that inherits it is automatically narrowed to the
+    company in context — and raises if there is no company in context
+    rather than quietly returning everybody's rows.
+
+    The consequence worth knowing: you cannot read another company's data by
+    forgetting a filter, because there is no filter to forget. Even
+    session.get(Ticket, <another company's id>) returns None.
+    """
+    org_id: Mapped[int] = mapped_column(Integer, index=True, default=1)
 
 
 # ══════════════════════ Company isolation ══════════════════════ #
@@ -219,7 +240,11 @@ _GLOBAL_CROSS_ORG = [False]
 
 
 def _install_tenant_filter() -> None:
-    from models import TenantMixin
+    # TenantMixin lives in this module rather than in models.py precisely so
+    # that this needs no import of models. It used to import it here, which
+    # made the two modules circular: importing models first ran database,
+    # which tried to import a models that was only half-built. It worked only
+    # because main.py happened to import database first.
 
     @event.listens_for(Session, "do_orm_execute")
     def _scope_to_company(state):          # noqa: ANN001 - SQLAlchemy signature
@@ -282,6 +307,13 @@ def _ensure_default_org() -> None:
         # Anything that slipped in without one.
         for table in _TENANT_TABLES:
             conn.execute(text(f"UPDATE {table} SET org_id = 1 WHERE org_id IS NULL"))
+
+        # Accounts that pre-date the welcome tour have been using the app for
+        # a while; don't greet them with an introduction to it.
+        conn.execute(text(
+            "UPDATE users SET onboarded_at = :now "
+            "WHERE onboarded_at IS NULL OR onboarded_at = ''"
+        ), {"now": datetime.now(timezone.utc).isoformat(timespec="seconds")})
 
 
 def _swap_user_unique_index() -> None:

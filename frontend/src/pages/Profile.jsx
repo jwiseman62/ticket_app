@@ -5,6 +5,7 @@ import { useTheme } from '../context/ThemeContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import * as api from '../api.js'
 import { roleLabel, roleBlurb, levelBlurb } from '../utils/roles.js'
+import { useNavigate } from 'react-router-dom'
 
 const MIN_PASSWORD = 8
 
@@ -18,7 +19,8 @@ const PLAN_NAMES = {
 }
 
 export default function Profile() {
-  const { user }              = useAuth()
+  const { user, resetOnboarded } = useAuth()
+  const navigate              = useNavigate()
   const { theme, toggleTheme, useSystemTheme } = useTheme()
   const toast                 = useToast()
 
@@ -147,6 +149,23 @@ export default function Profile() {
             Compare plans
           </Link>
         </div>
+      </section>
+
+      {/* Getting started */}
+      <section className="profile-card">
+        <h2 className="chart-title">Getting started</h2>
+        <p className="profile-hint">
+          The short tour shown the first time you signed in, tailored to what
+          your role can do.
+        </p>
+        <button type="button" className="btn btn-secondary btn-sm"
+                onClick={async () => {
+                  try { await api.replayTour() } catch { /* harmless */ }
+                  resetOnboarded()
+                  navigate('/welcome')
+                }}>
+          Take the tour again
+        </button>
       </section>
 
       {/* Password */}

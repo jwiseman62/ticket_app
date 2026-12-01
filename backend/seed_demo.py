@@ -524,6 +524,9 @@ def _seed_second_company(db, now) -> dict:
             terms_version=TERMS_VERSION,
             terms_accepted_at=_iso(now - timedelta(days=30)),
             tech_level=level,
+            # Already onboarded: a visitor clicking a demo account wants the
+            # app, not an introduction to it.
+            onboarded_at=_iso(now - timedelta(days=30)),
         ))
         out["users"] += 1
 
@@ -574,7 +577,7 @@ def seed(db) -> dict:
             created_at=_iso(now - timedelta(days=45)),
             requested_role="", failed_logins=0, locked_until="",
             terms_version=TERMS_VERSION, terms_accepted_at=_iso(now - timedelta(days=45)),
-            tech_level=level,
+            tech_level=level, onboarded_at=_iso(now - timedelta(days=45)),
         ))
         counts["users"] += 1
 

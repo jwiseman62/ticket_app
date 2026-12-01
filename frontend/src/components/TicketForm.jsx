@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
+import EmptyState from './EmptyState.jsx'
 import * as api from '../api.js'
 import { useToast } from '../context/ToastContext.jsx'
 import { formatDateTime, fullTimestamp } from '../utils/dates.js'
@@ -30,11 +32,17 @@ export default function TicketForm({ ticketId, currentUser, onSaved, onDeleted }
   const [loading, setLoading] = useState(false)
   const [saving,  setSaving]  = useState(false)
   const [error,   setError]   = useState('')
+  // Distinct from `error`: the ticket isn't there, or isn't ours. Rendering
+  // the form with an error banner over it offered an editable, saveable-
+  // looking page for a ticket that doesn't exist — including, after
+  // multi-tenancy, any ticket belonging to another company.
+  const [missing, setMissing] = useState(false)
   const [success, setSuccess] = useState('')
 
   useEffect(() => {
     setError('')
     setSuccess('')
+    setMissing(false)
     setTab('details')
 
     if (!ticketId) {
@@ -62,7 +70,14 @@ export default function TicketForm({ ticketId, currentUser, onSaved, onDeleted }
         setCategory(t.category || '')
         setSurvey(t.survey || {})
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        // 404 is also what the server returns for another company's ticket:
+        // it refuses to confirm the id exists at all, so ids can't be probed.
+        // Either way there is nothing to show, which is different from a
+        // request that failed on the way.
+        if (e.status === 404 || e.status === 403) setMissing(true)
+        else setError(e.message)
+      })
       .finally(() => setLoading(false))
   }, [ticketId, currentUser])
 
@@ -119,6 +134,18 @@ export default function TicketForm({ ticketId, currentUser, onSaved, onDeleted }
   const canDelete   = !isRequester
 
   if (loading) return <div className="form-loading">Loading ticket…</div>
+
+  if (missing) {
+    return (
+      <EmptyState
+        icon="🔍"
+        title="Ticket not available"
+        body={"This ticket doesn't exist, has been permanently deleted, or "
+            + "belongs to another company."}
+        action={<Link to="/tickets" className="btn btn-primary">Back to tickets</Link>}
+      />
+    )
+  }
 
   const tabs = ticketId
     ? [
