@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
-import { DEMO_MODE, DEMO_ACCOUNTS, ping } from '../api.js'
+import { DEMO_MODE, DEMO_ACCOUNTS, DEMO_COMPANIES, ping } from '../api.js'
 import * as api from '../api.js'
 import { roleLabel } from '../utils/roles.js'
 
@@ -14,6 +14,9 @@ export default function Login() {
   const location     = useLocation()
   // Set by Register after a successful signup: "Account created. Please sign in."
   const notice       = location.state?.message
+  // Which company's account this is. Usernames are only unique within a
+  // company now, so "demo.admin" on its own does not identify anybody.
+  const [company,  setCompany]  = useState(DEMO_MODE ? DEMO_COMPANIES[0].name : '')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error,    setError]    = useState('')
@@ -40,11 +43,11 @@ export default function Login() {
     return () => { settled = true; clearTimeout(timer) }
   }, [])
 
-  async function signIn(user, pass) {
+  async function signIn(user, pass, org = company) {
     setError('')
     setLoading(true)
     try {
-      await login(user, pass)
+      await login(org, user, pass)
       navigate('/dashboard', { replace: true })
     } catch (err) {
       // A correct password can still be refused pending a code. That's not
@@ -95,7 +98,7 @@ export default function Login() {
   function handleDemo(account) {
     setUsername(account.username)
     setPassword(account.password)
-    signIn(account.username, account.password)
+    signIn(account.username, account.password, company)
   }
 
   return (
@@ -161,9 +164,25 @@ export default function Login() {
           <div className="demo-panel">
             <div className="demo-panel-title">Try it instantly</div>
             <p className="demo-panel-sub">
-              Pick a role — no signup needed. Data resets nightly, so feel free
-              to change anything.
+              Pick a company, then a role — no signup needed. The same three
+              usernames exist at both companies and see completely different
+              data, which is the point. Data resets nightly.
             </p>
+            <div className="demo-companies">
+              {DEMO_COMPANIES.map((co) => (
+                <button
+                  key={co.slug}
+                  type="button"
+                  className={`demo-company${company === co.name ? ' is-active' : ''}`}
+                  disabled={loading}
+                  onClick={() => setCompany(co.name)}
+                  aria-pressed={company === co.name}
+                >
+                  <span className="demo-company-name">{co.name}</span>
+                  <span className="demo-company-blurb">{co.blurb}</span>
+                </button>
+              ))}
+            </div>
             <div className="demo-accounts">
               {DEMO_ACCOUNTS.map((a) => (
                 <button
@@ -188,9 +207,19 @@ export default function Login() {
           {error  && <div className="alert alert-error">{error}</div>}
 
           <div className="form-group">
+            <label htmlFor="company">Company</label>
+            <input
+              id="company" type="text" value={company} autoFocus
+              autoComplete="organization"
+              placeholder="Your company's name"
+              onChange={(e) => setCompany(e.target.value)} required
+            />
+          </div>
+
+          <div className="form-group">
             <label htmlFor="username">Username</label>
             <input
-              id="username" type="text" value={username} autoFocus autoComplete="username"
+              id="username" type="text" value={username} autoComplete="username"
               onChange={(e) => setUsername(e.target.value)} required
             />
           </div>

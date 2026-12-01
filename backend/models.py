@@ -56,11 +56,48 @@ def validate_email(value: str) -> str:
 # schema produced is identical, so no migration is needed.
 
 
-class UserDB(Base):
+class TenantMixin:
+    """Marks a table as belonging to a customer company.
+
+    This is not just a convenient place to put the column. database.py
+    registers a session-level filter against this mixin, so every SELECT
+    touching any model that inherits it is automatically narrowed to the
+    company in context — and raises if there is no company in context
+    rather than quietly returning everybody's rows.
+
+    The consequence worth knowing: you cannot read another company's data by
+    forgetting a filter, because there is no filter to forget. Even
+    session.get(Ticket, <another company's id>) returns None.
+    """
+    org_id: Mapped[int] = mapped_column(Integer, index=True, default=1)
+
+
+class OrganizationDB(Base):
+    """A customer company. Everything else in the schema belongs to one.
+
+    `slug` is what people type at sign-in, normalised: lowercase, spaces and
+    punctuation collapsed to hyphens. Matching on the slug rather than the
+    display name means "Acme Corp", "acme corp" and "ACME-CORP" all reach the
+    same company, which is the difference between a login form that works and
+    one that technically works.
+    """
+    __tablename__ = "organizations"
+
+    id:         Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    slug:       Mapped[str] = mapped_column(String, unique=True, index=True)
+    name:       Mapped[str] = mapped_column(String)
+    # The subscription belongs to the company, not to a person in it.
+    plan:       Mapped[str] = mapped_column(String, default="starter")
+    created_at: Mapped[str] = mapped_column(String, default="")
+
+
+class UserDB(TenantMixin, Base):
     __tablename__ = "users"
 
     id:            Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    name:          Mapped[str] = mapped_column(String, unique=True, index=True)
+    # NOT unique on its own any more — two companies may both have a
+    # "jsmith". Uniqueness is the composite index ix_users_org_name.
+    name:          Mapped[str] = mapped_column(String, index=True)
     email:         Mapped[str] = mapped_column(String, default="")
     role:          Mapped[str] = mapped_column(String, default="Requester")
     password_hash: Mapped[str] = mapped_column(String)
@@ -98,12 +135,9 @@ class UserDB(Base):
     # come from `role` and only from `role`. Empty for non-technicians.
     tech_level:        Mapped[str] = mapped_column(String, default="")
 
-    # The subscription tier this account is on. Also descriptive: no limit
-    # anywhere is enforced against it. See PLANS in main.py.
-    plan:              Mapped[str] = mapped_column(String, default="starter")
 
 
-class TicketDB(Base):
+class TicketDB(TenantMixin, Base):
     __tablename__ = "tickets"
 
     id:          Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -146,7 +180,7 @@ class TicketDB(Base):
     survey:  Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, default=dict)
 
 
-class CommentDB(Base):
+class CommentDB(TenantMixin, Base):
     __tablename__ = "comments"
 
     id:          Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -157,7 +191,7 @@ class CommentDB(Base):
     created_at:  Mapped[str] = mapped_column(String, default="")
 
 
-class ConversationDB(Base):
+class ConversationDB(TenantMixin, Base):
     """A live chat thread between one requester and the helpdesk.
 
     Conversations start unclaimed and sit in a queue; the first technician to
@@ -194,7 +228,7 @@ class ConversationDB(Base):
     technician_read_at: Mapped[str] = mapped_column(String, default="")
 
 
-class MessageDB(Base):
+class MessageDB(TenantMixin, Base):
     __tablename__ = "messages"
 
     id:              Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -204,7 +238,7 @@ class MessageDB(Base):
     created_at:      Mapped[str] = mapped_column(String, default="", index=True)
 
 
-class AnnouncementDB(Base):
+class AnnouncementDB(TenantMixin, Base):
     """A notice from the helpdesk to everyone with an account.
 
     Exactly one announcement is pinned to the dashboard at a time: the most
@@ -228,7 +262,7 @@ class AnnouncementDB(Base):
     retired_at: Mapped[str] = mapped_column(String, default="", index=True)
 
 
-class AttachmentDB(Base):
+class AttachmentDB(TenantMixin, Base):
     __tablename__ = "attachments"
 
     id:           Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -251,7 +285,7 @@ class AttachmentDB(Base):
     data: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True, default=None)
 
 
-class InviteCodeDB(Base):
+class InviteCodeDB(TenantMixin, Base):
     """A one-time code that upgrades whoever redeems it to a given role.
 
     Issued by an admin and delivered out of band (QR code, message, in person).
@@ -277,7 +311,7 @@ class InviteCodeDB(Base):
     last_used_at: Mapped[str] = mapped_column(String, default="")
 
 
-class ArticleDB(Base):
+class ArticleDB(TenantMixin, Base):
     __tablename__ = "articles"
 
     id:         Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -306,6 +340,11 @@ class UserCreate(BaseModel):
     name: str
     email: str
     password: str
+    # The company this account belongs to. If no company with this name
+    # exists yet, one is created and this account becomes its administrator
+    # — that is how a new customer onboards. If it does exist, the account
+    # joins it as a User and an admin there can promote them.
+    company: str = ""
     # A request, not a grant. The server always creates the account as a
     # Requester; this only records what they asked for so an admin can see it.
     requested_role: str = ""
@@ -622,7 +661,6 @@ class UserOut(BaseModel):
     email: Optional[str] = ""
     requested_role: Optional[str] = ""
     tech_level: Optional[str] = ""
-    plan: Optional[str] = "starter"
 
     class Config:
         from_attributes = True

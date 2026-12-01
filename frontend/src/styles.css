@@ -5653,3 +5653,58 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .plan-tagline { min-height: 0; }
   .plan-card-featured { order: -1; }
 }
+
+/* ── Company (tenant) chrome ──────────────────────────────────────────── */
+
+/* Which company this session belongs to. Shown next to the role because
+   with per-company usernames, "admin" alone no longer identifies anyone. */
+.navbar-company {
+  padding: .15rem .55rem;
+  margin-right: .5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.demo-companies {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .6rem;
+  margin-bottom: 1rem;
+}
+
+.demo-company {
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  padding: .65rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color .15s, background .15s;
+}
+
+.demo-company:hover { border-color: var(--primary); }
+
+.demo-company.is-active {
+  border-color: var(--primary);
+  background: var(--accent-tint, var(--surface-2));
+}
+
+.demo-company-name  { font-size: .85rem; font-weight: 700; color: var(--text); }
+.demo-company-blurb { font-size: .72rem; line-height: 1.4; color: var(--text-muted); }
+
+@media (max-width: 520px) {
+  .demo-companies { grid-template-columns: 1fr; }
+  .navbar-company { max-width: 7rem; }
+}

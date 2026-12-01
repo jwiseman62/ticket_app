@@ -22,6 +22,7 @@ export default function Pricing() {
 
   const [plans,   setPlans]   = useState([])
   const [current, setCurrent] = useState('')
+  const [canChange, setCanChange] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy,    setBusy]    = useState('')
 
@@ -39,13 +40,21 @@ export default function Pricing() {
     if (!user) return undefined
     let cancelled = false
     api.getMyPlan()
-      .then((r) => { if (!cancelled) setCurrent(r.plan) })
+      .then((r) => {
+        if (cancelled) return
+        setCurrent(r.plan)
+        setCanChange(r.can_change === true)
+      })
       .catch(() => {})
     return () => { cancelled = true }
   }, [user])
 
   async function choose(planId) {
     if (!user) { toast.error('Sign in to change your plan.'); return }
+    if (!canChange) {
+      toast.error('Only an administrator can change your company\'s plan.')
+      return
+    }
     if (planId === current) return
     setBusy(planId)
     try {
@@ -117,11 +126,12 @@ export default function Pricing() {
                     <button type="button"
                             className={`btn btn-block ${plan.highlight
                               ? 'btn-primary' : 'btn-secondary'}`}
-                            disabled={busy === plan.id}
+                            disabled={busy === plan.id || (user && !canChange)}
                             onClick={() => choose(plan.id)}>
                       {busy === plan.id ? 'Saving…'
-                        : user ? (plan.id === 'starter' ? 'Downgrade' : 'Upgrade')
-                               : 'Get started'}
+                        : !user ? 'Get started'
+                        : !canChange ? 'Admin only'
+                        : (plan.id === 'starter' ? 'Downgrade' : 'Upgrade')}
                     </button>
                   )}
                 </section>
@@ -139,8 +149,10 @@ export default function Pricing() {
 
         <div className="pricing-note">
           <strong>About these plans.</strong> Tech Help is a portfolio
-          demonstration, and the tiers above are illustrative. Choosing one
-          records it against your account and nothing more —{' '}
+          demonstration, and the tiers above are illustrative. The plan
+          belongs to your company rather than to you, so only an
+          administrator can change it. Choosing one records it against the
+          company and nothing more —{' '}
           <strong>no feature is restricted on any plan</strong>, no payment is
           taken, and the limits listed are not enforced anywhere in the
           application. Everything shown as unavailable on Starter is, in fact,
@@ -155,6 +167,13 @@ export default function Pricing() {
             Yes, in either direction and at any time, from this page or from
             your profile. In this demonstration it takes effect immediately
             because there is nothing to prorate.
+          </p>
+
+          <h3>Who can change our plan?</h3>
+          <p>
+            Any administrator at your company. The subscription belongs to
+            the company, not to an individual, so one person cannot downgrade
+            everybody else.
           </p>
 
           <h3>What counts as a technician?</h3>

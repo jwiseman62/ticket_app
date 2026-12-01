@@ -20,10 +20,11 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from auth import TERMS_VERSION, hash_password
-from database import Base, SessionLocal, engine, migrate
+from database import (Base, SessionLocal, engine, migrate,
+                      cross_org, set_current_org)
 from models import (
     AnnouncementDB, ArticleDB, AttachmentDB, CommentDB, ConversationDB,
-    InviteCodeDB, MessageDB,
+    InviteCodeDB, MessageDB, OrganizationDB,
     TicketDB, UserDB,
 )
 from seed_articles import SEED_ARTICLES
@@ -51,14 +52,8 @@ USERS = [
     ("dana.okoro",  "d.okoro@demo.local", "Requester",  False, ""),
 ]
 
-# Spread across the tiers so the admin list and pricing page have something
-# to show. Nothing is enforced against these.
-PLANS_BY_USER = {
-    "demo.admin": "enterprise",
-    "demo.tech":  "professional",
-    "sarah.chen": "professional",
-    "marcus.webb": "professional",
-}
+# The plan belongs to the company now, not to a person in it — see
+# PRIMARY_ORG and SECOND_ORG below.
 
 TECHS = ["demo.tech", "sarah.chen", "marcus.webb"]
 REQUESTERS = ["demo.user", "priya.n", "tom.alvarez", "dana.okoro"]
@@ -476,17 +471,96 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# ── The two demo companies ──
+#
+# Two, not one, and with the SAME usernames in both. A single-company demo
+# cannot show isolation: "you only see your own data" is indistinguishable
+# from "there is only one company's data". With northwind/demo.admin and
+# globex/demo.admin both existing, signing into one and seeing nothing of
+# the other is a demonstration rather than a claim.
+
+PRIMARY_ORG = ("northwind", "Northwind Traders", "professional")
+SECOND_ORG  = ("globex", "Globex Corporation", "starter")
+
+
 def wipe(db) -> None:
-    """Remove all demo content. Order matters for foreign keys."""
-    for model in (CommentDB, AttachmentDB, TicketDB, InviteCodeDB, UserDB,
-                  ArticleDB, AnnouncementDB, MessageDB, ConversationDB):
-        db.query(model).delete()
+    """Remove all demo content, every company's."""
+    with cross_org(db, "the demo reset clears all companies by definition"):
+        for model in (CommentDB, AttachmentDB, TicketDB, InviteCodeDB, UserDB,
+                      ArticleDB, AnnouncementDB, MessageDB, ConversationDB):
+            db.query(model).delete()
+        db.query(OrganizationDB).delete()
+        db.commit()
+
+
+def _make_org(db, slug: str, name: str, plan: str, now) -> OrganizationDB:
+    org = OrganizationDB(slug=slug, name=name, plan=plan,
+                         created_at=_iso(now - timedelta(days=60)))
+    db.add(org)
+    db.flush()
+    set_current_org(db, org.id)
+    return org
+
+
+def _seed_second_company(db, now) -> dict:
+    """A deliberately small second tenant.
+
+    Same usernames as the primary company, different data. Anything from
+    here appearing while signed into Northwind is a cross-company leak.
+    """
+    org = _make_org(db, *SECOND_ORG, now)
+    out = {"users": 0, "tickets": 0, "announcements": 0}
+
+    for name, email, role, level in (
+        ("demo.admin", "admin@globex.example", "Both",       "Manager"),
+        ("demo.tech",  "tech@globex.example",  "Technician", "Level 1"),
+        ("demo.user",  "user@globex.example",  "Requester",  ""),
+    ):
+        db.add(UserDB(
+            org_id=org.id, name=name, email=email, role=role,
+            password_hash=hash_password(DEMO_PASSWORD),
+            created_at=_iso(now - timedelta(days=30)),
+            requested_role="", failed_logins=0, locked_until="",
+            terms_version=TERMS_VERSION,
+            terms_accepted_at=_iso(now - timedelta(days=30)),
+            tech_level=level,
+        ))
+        out["users"] += 1
+
+    used: set = set()
+    for title, desc, status_, cat in (
+        ("GLOBEX ONLY — payroll export failing",
+         "Confidential to Globex. If this is visible from Northwind, tenancy is broken.",
+         "Open", "software"),
+        ("GLOBEX ONLY — VPN certificate expiring",
+         "Also confidential to Globex.", "In Progress", "network"),
+    ):
+        db.add(TicketDB(
+            org_id=org.id, ref=_make_ref(used), title=title, description=desc,
+            status=status_, priority="High", category=cat,
+            requester="demo.user", technician="demo.tech" if status_ != "Open" else "",
+            due_date="", created_at=_iso(now - timedelta(days=3)),
+            updated_at=_iso(now - timedelta(days=1)), closed_at="",
+            deleted_at="", deleted_by="", history=[], survey={},
+        ))
+        out["tickets"] += 1
+
+    db.add(AnnouncementDB(
+        org_id=org.id, title="GLOBEX ONLY — office move",
+        body="Confidential to Globex Corporation.",
+        level="info", author="demo.admin",
+        created_at=_iso(now - timedelta(days=2)),
+        updated_at=_iso(now - timedelta(days=2)), retired_at="",
+    ))
+    out["announcements"] += 1
     db.commit()
+    return out
 
 
 def seed(db) -> dict:
-    """Create users, tickets, comments and knowledge base articles."""
+    """Create two companies, each with their own users, tickets and content."""
     now = _now()
+    primary = _make_org(db, *PRIMARY_ORG, now)
     used_refs: set = set()
     counts = {"users": 0, "tickets": 0, "comments": 0, "articles": 0,
               "deleted": 0, "announcements": 0, "conversations": 0}
@@ -494,17 +568,19 @@ def seed(db) -> dict:
     # ── Users ──
     for name, email, role, _advertised, level in USERS:
         db.add(UserDB(
+            org_id=primary.id,
             name=name, email=email, role=role,
             password_hash=hash_password(DEMO_PASSWORD),
             created_at=_iso(now - timedelta(days=45)),
             requested_role="", failed_logins=0, locked_until="",
             terms_version=TERMS_VERSION, terms_accepted_at=_iso(now - timedelta(days=45)),
-            tech_level=level, plan=PLANS_BY_USER.get(name, "starter"),
+            tech_level=level,
         ))
         counts["users"] += 1
 
     # One pending technician request, so the admin page has something to show
     db.add(UserDB(
+        org_id=primary.id,
         name="alex.rivera", email="a.rivera@demo.local", role="Requester",
         password_hash=hash_password(DEMO_PASSWORD),
         created_at=_iso(now - timedelta(days=1)),
@@ -517,7 +593,8 @@ def seed(db) -> dict:
     # ── Knowledge base ──
     kb_time = _iso(now - timedelta(days=40))
     for article in SEED_ARTICLES:
-        db.add(ArticleDB(**article, created_at=kb_time, updated_at=kb_time))
+        db.add(ArticleDB(org_id=primary.id, **article,
+                         created_at=kb_time, updated_at=kb_time))
         counts["articles"] += 1
     db.commit()
 
@@ -567,6 +644,7 @@ def seed(db) -> dict:
             due_date = (now + timedelta(days=due_in)).date().isoformat()
 
         ticket = TicketDB(
+            org_id=primary.id,
             title=title, description=description, status=status,
             priority=priority, created_at=created_iso, updated_at=_iso(updated),
             requester=requester, technician=technician, due_date=due_date,
@@ -596,6 +674,7 @@ def seed(db) -> dict:
             at = created + timedelta(minutes=minutes)
             role = "Technician" if author in TECHS else "Requester"
             db.add(CommentDB(
+                org_id=primary.id,
                 ticket_id=ticket_id, author=author, author_role=role,
                 body=body, created_at=_iso(at),
             ))
@@ -617,6 +696,7 @@ def seed(db) -> dict:
         retired = ("" if retired_days is None
                    else _iso(now - timedelta(days=retired_days)))
         db.add(AnnouncementDB(
+            org_id=primary.id,
             title=title, body=body, level=level, author=author,
             created_at=_iso(created), updated_at=_iso(created),
             retired_at=retired,
@@ -629,6 +709,7 @@ def seed(db) -> dict:
     for kind, opener, other, minutes_ago, lines in CONVERSATIONS:
         start = now - timedelta(minutes=minutes_ago)
         convo = ConversationDB(
+            org_id=primary.id,
             kind=kind, requester=opener, technician=other, subject="",
             created_at=_iso(start), updated_at=_iso(start),
             # The opener has read their own thread. An unclaimed queue thread
@@ -641,7 +722,7 @@ def seed(db) -> dict:
 
         when = start
         for sender, body in lines:
-            db.add(MessageDB(conversation_id=convo.id, sender=sender,
+            db.add(MessageDB(org_id=primary.id, conversation_id=convo.id, sender=sender,
                              body=body, created_at=_iso(when)))
             when += timedelta(minutes=random.randint(1, 6))
         convo.updated_at = _iso(min(when, now))
@@ -655,6 +736,7 @@ def seed(db) -> dict:
         created = now - timedelta(days=days_ago, hours=random.randint(0, 8))
         deleted = now - timedelta(days=deleted_days_ago, hours=random.randint(0, 8))
         db.add(TicketDB(
+            org_id=primary.id,
             title=title, description=description, status="Open",
             priority=priority, created_at=_iso(created), updated_at=_iso(deleted),
             requester=requester, technician=technician, due_date="",
@@ -669,6 +751,15 @@ def seed(db) -> dict:
 
     db.commit()
 
+    second = _seed_second_company(db, now)
+    counts["users"]  += second["users"]
+    counts["tickets"] += second["tickets"]
+    counts["announcements"] += second["announcements"]
+    counts["companies"] = 2
+
+    # Leave the session pointing at the primary company rather than at
+    # whichever one happened to be seeded last.
+    set_current_org(db, primary.id)
     return counts
 
 

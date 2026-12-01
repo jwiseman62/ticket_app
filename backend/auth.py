@@ -10,7 +10,7 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, set_current_org
 from models import UserDB
 
 # ── Secret key ──────────────────────────────────────────────────── #
@@ -63,7 +63,7 @@ LOCKOUT_MINUTES = 15
 #
 # Keep it in step with LAST_UPDATED in frontend/src/pages/TermsContent.jsx.
 # The page shows the date; this decides who gets stopped.
-TERMS_VERSION = os.environ.get("TERMS_VERSION", "2026-11-28")
+TERMS_VERSION = os.environ.get("TERMS_VERSION", "2026-11-30")
 
 # Endpoints that must keep working while someone is being asked to accept,
 # or they could never get out of it: who am I, what do I owe, and accepting.
@@ -167,13 +167,26 @@ def get_current_user(
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         username = payload.get("sub")
-        if not username:
+        org_id = payload.get("org")
+        if not username or not org_id:
             raise exc
     except JWTError:
         raise exc
 
+    # Establish the company BEFORE touching a company-owned table. From here
+    # on every query in this request is narrowed to it automatically, and the
+    # lookup below cannot return another company's user who happens to share
+    # a username — which, now that names are only unique per company, is a
+    # thing that genuinely happens.
+    set_current_org(db, org_id)
+
     user = db.query(UserDB).filter(UserDB.name == username).first()
     if not user:
+        raise exc
+
+    # Belt and braces: the filter above should make this impossible, but a
+    # token is attacker-controlled input and this costs one comparison.
+    if user.org_id != org_id:
         raise exc
 
     # Every authenticated route in the application resolves through this

@@ -147,6 +147,50 @@ ticket state machine — live in `docs/diagrams/`, as Mermaid sources with
 rendered SVGs beside them. See `docs/diagrams/README.md` for what each one
 covers and how to regenerate them.
 
+### Multi-tenancy
+
+Every account belongs to a company. Signing in takes three fields — company,
+username, password — because usernames are only unique **within** a company:
+Northwind and Globex can each have their own `admin` and their own `jsmith`.
+The constraint is the composite index `ix_users_org_name`, and the migration
+that swapped it in is a `DROP INDEX` / `CREATE UNIQUE INDEX` with no table
+rebuild, because SQLAlchemy puts `unique=True, index=True` in a named index
+rather than in the table definition.
+
+**Isolation is enforced in one place, not sixty-three.** Nine tables inherit
+`TenantMixin`; `database.py` registers a `do_orm_execute` listener that
+narrows every SELECT touching one of them to the company bound to the
+session. Three properties follow:
+
+- **It fails closed.** A company-owned query with no company on the session
+  raises `TenancyError` instead of returning every company's rows, so the bug
+  surfaces as a 500 in testing rather than as a leak in production.
+- **It covers every access path.** `session.get(TicketDB, <another company's
+  id>)` is `None`. Ids cannot be walked.
+- **Escaping it is explicit and greppable.** `cross_org(db, reason=...)`,
+  used by the demo reset and the startup backfill, and nowhere else.
+
+The company is bound to the **Session**, not to a `ContextVar`. That is not a
+style preference: FastAPI runs sync dependencies and sync endpoints in
+separate threadpool workers, so a context variable set inside
+`get_current_user` never reaches the endpoint it feeds. The first version of
+this used a ContextVar and the dependency scoped itself correctly while every
+endpoint ran unscoped — caught by the sweep below, not by reading the code.
+
+**Because every row carries `org_id`, the twelve columns that identify a
+person by username string still work.** `(org_id, "jsmith")` resolves
+uniquely, so none of them had to become foreign keys.
+
+**Registration has two paths.** A company that doesn't exist yet is created
+and the registrant administers it; a company that does exist gains a User
+whom an admin there can promote.
+
+**The leak sweep** (`/tmp` script in development, worth keeping in the repo)
+signs in to one company and walks every GET route looking for the other
+company's marked data, then attempts nine id-addressed operations on the
+other company's rows, then replays a stolen token. Last run: 24 routes
+scanned, zero leaks, zero successful cross-company operations.
+
 ### Subscription plans
 
 Three tiers — Starter, Professional, Enterprise — defined as `PLANS` in
@@ -154,9 +198,9 @@ Three tiers — Starter, Professional, Enterprise — defined as `PLANS` in
 data: a price that lives in the database is a price that can disagree with the
 pricing page.
 
-`GET /plans` is public so `/pricing` renders signed out. Each account stores a
-`plan`, changeable by the account holder from the pricing page or their
-profile, and by an admin from the user list.
+`GET /plans` is public so `/pricing` renders signed out. The plan belongs to
+the **company**, not to a person in it, so only an administrator can change
+it — one user should not be able to downgrade their employer.
 
 **Nothing is enforced.** No feature is gated, no limit is checked, no payment
 is taken. Everything listed as unavailable on Starter is available to

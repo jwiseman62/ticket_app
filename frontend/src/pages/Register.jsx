@@ -7,7 +7,8 @@ const MIN_PASSWORD = 8
 export default function Register() {
   const navigate = useNavigate()
   const [form, setForm] = useState({
-    name: '', email: '', password: '', confirm: '', accountType: 'Requester',
+    company: '', name: '', email: '', password: '', confirm: '',
+    accountType: 'Requester',
   })
   const [error,   setError]   = useState('')
   const [loading, setLoading] = useState(false)
@@ -35,7 +36,7 @@ export default function Register() {
     setLoading(true)
     try {
       await api.register(
-        form.name, form.email, form.password,
+        form.company, form.name, form.email, form.password,
         wantsTech ? 'Technician' : '',
       )
       navigate('/login', {
@@ -96,11 +97,28 @@ export default function Register() {
           )}
 
           <div className="form-group">
-            <label htmlFor="name">Name</label>
+            <label htmlFor="company">Company</label>
+            <input
+              id="company" type="text" value={form.company} onChange={set('company')}
+              required autoFocus autoComplete="organization"
+              placeholder="Your company's name"
+            />
+            <span className="field-hint">
+              If this company isn't here yet, it'll be created and you'll
+              administer it. If it already exists, you'll join it and an
+              administrator there can give you more access.
+            </span>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="name">Username</label>
             <input
               id="name" type="text" value={form.name} onChange={set('name')}
-              required autoFocus autoComplete="username" minLength={2}
+              required autoComplete="username" minLength={2}
             />
+            <span className="field-hint">
+              Only needs to be unique within your company.
+            </span>
           </div>
 
           <div className="form-group">

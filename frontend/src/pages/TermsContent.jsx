@@ -21,7 +21,7 @@
  * words here, change the date here, and bump that — all three, or people
  * will read a new date and never be asked, or be asked and see an old one.
  */
-export const LAST_UPDATED = '28 November 2026'
+export const LAST_UPDATED = '30 November 2026'
 
 export const CONTACT_URL = 'https://www.linkedin.com/in/jefferson-wiseman-718332155'
 
@@ -58,7 +58,23 @@ export default function TermsContent() {
         has removed.
       </p>
 
-      <h2>3. Your account</h2>
+      <h2>3. Your company's data</h2>
+      <p>
+        Accounts belong to a company, and everything created under one —
+        tickets, messages, announcements, knowledge base articles and the
+        list of people — is visible only to that company. Signing in
+        requires the company name as well as a username, and usernames only
+        have to be unique within a company, so two companies may each have
+        their own <em>admin</em>.
+      </p>
+      <p>
+        Separation is enforced in the database layer rather than by each
+        individual query remembering to ask for it: a query that somehow
+        arrived without a company attached fails rather than returning
+        everyone's rows.
+      </p>
+
+      <h2>4. Your account</h2>
       <p>
         If you register your own account, you're responsible for keeping
         your password to yourself and for what happens under your account.
@@ -71,7 +87,7 @@ export default function TermsContent() {
         including as part of a scheduled reset.
       </p>
 
-      <h2>4. Acceptable use</h2>
+      <h2>5. Acceptable use</h2>
       <p>You agree not to:</p>
       <ul>
         <li>
@@ -92,7 +108,7 @@ export default function TermsContent() {
         </li>
       </ul>
 
-      <h2>5. What is collected</h2>
+      <h2>6. What is collected</h2>
       <p>Using the application stores the following:</p>
       <ul>
         <li>
@@ -111,9 +127,9 @@ export default function TermsContent() {
           date you accepted these terms.
         </li>
         <li>
-          <strong>Your plan</strong> — which subscription tier your account is
-          set to. No payment details are ever collected, because no payment is
-          ever taken.
+          <strong>Your company</strong> — the company name you sign in under,
+          and which subscription tier that company is on. No payment details
+          are ever collected, because no payment is ever taken.
         </li>
       </ul>
       <p>
@@ -121,7 +137,7 @@ export default function TermsContent() {
         on this site. Nothing is sold or shared for marketing.
       </p>
 
-      <h2>6. How long it is kept</h2>
+      <h2>7. How long it is kept</h2>
       <ul>
         <li>
           <strong>Tickets</strong> — deleting a ticket moves it to a trash
@@ -143,7 +159,7 @@ export default function TermsContent() {
         </li>
       </ul>
 
-      <h2>7. Where the data is held</h2>
+      <h2>8. Where the data is held</h2>
       <p>
         The application runs on third-party hosting and stores its data in a
         managed PostgreSQL database located in the United States. If you are
@@ -152,14 +168,14 @@ export default function TermsContent() {
         provider.
       </p>
 
-      <h2>8. Removing your data</h2>
+      <h2>9. Removing your data</h2>
       <p>
         You can delete tickets you have access to from within the
         application. To have an account and its content removed sooner than
         the next scheduled reset, get in touch using the link below.
       </p>
 
-      <h2>9. Availability</h2>
+      <h2>10. Availability</h2>
       <p>
         The service runs on free hosting and is not guaranteed to be
         available. It sleeps when idle, so the first request after a quiet
@@ -167,7 +183,7 @@ export default function TermsContent() {
         withdrawn at any time without notice.
       </p>
 
-      <h2>10. No warranty</h2>
+      <h2>11. No warranty</h2>
       <p>
         The service is provided “as is”, without warranties of any kind,
         express or implied, including fitness for a particular purpose. No
@@ -175,7 +191,7 @@ export default function TermsContent() {
         of errors.
       </p>
 
-      <h2>11. Limitation of liability</h2>
+      <h2>12. Limitation of liability</h2>
       <p>
         To the fullest extent permitted by law, the operator is not liable
         for any loss or damage arising from use of this service — including
@@ -183,7 +199,7 @@ export default function TermsContent() {
         exceptional given the resets described above.
       </p>
 
-      <h2>12. Changes to these terms</h2>
+      <h2>13. Changes to these terms</h2>
       <p>
         These terms may change. The date at the top shows when they were
         last revised. When they change in a way that matters, you'll be
@@ -192,7 +208,7 @@ export default function TermsContent() {
         account.
       </p>
 
-      <h2>13. Contact</h2>
+      <h2>14. Contact</h2>
       <p>
         Questions about these terms, or a request to remove your data, can
         be sent via{' '}

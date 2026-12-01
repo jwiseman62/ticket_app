@@ -33,14 +33,19 @@ export function AuthProvider({ children }) {
     return persist({
       name: data.name,
       role: data.role,
+      // Which company this session belongs to. Shown in the navbar so
+      // nobody has to guess which tenant they are looking at.
+      company: data.company || '',
+      companySlug: data.company_slug || '',
+      plan: data.plan || 'starter',
       // Older tokens and any response that predates this field are treated
       // as "unknown, assume fine" — the mount check below corrects it.
       termsRequired: data.terms_required === true,
     })
   }, [persist])
 
-  const doLogin = useCallback(async (username, password) => {
-    const data = await api.login(username, password)
+  const doLogin = useCallback(async (company, username, password) => {
+    const data = await api.login(company, username, password)
     return adoptSession(data)
   }, [adoptSession])
 

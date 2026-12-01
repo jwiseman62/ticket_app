@@ -20,9 +20,21 @@ const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 export const DEMO_MODE =
   String(import.meta.env.VITE_DEMO_MODE || '').toLowerCase() === 'true'
 
-/** Accounts advertised on the login page. Must match backend/seed_demo.py. */
+/** Accounts advertised on the login page. Must match backend/seed_demo.py.
+ *
+ *  Two companies, and the SAME usernames in both — that is the point. Sign
+ *  in as northwind/demo.admin and then globex/demo.admin and you are two
+ *  different people who cannot see each other's tickets. With one company
+ *  you could not tell isolation from there being nothing to isolate. */
+export const DEMO_COMPANIES = [
+  { slug: 'northwind', name: 'Northwind Traders',
+    blurb: 'The main demo — full of tickets, chat and history' },
+  { slug: 'globex', name: 'Globex Corporation',
+    blurb: 'A second company. Nothing here is visible from Northwind' },
+]
+
 export const DEMO_ACCOUNTS = [
-  { username: 'demo.admin', password: 'demo1234', role: 'Admin',
+  { username: 'demo.admin', password: 'demo1234', role: 'Both',
     blurb: 'Everything, plus user management and access codes' },
   { username: 'demo.tech',  password: 'demo1234', role: 'Technician',
     blurb: 'Claim, work and close any ticket' },
@@ -118,8 +130,8 @@ async function request(path, options = {}) {
 
 // ── Auth ─────────────────────────────────────────────────────────── //
 
-export function login(username, password) {
-  const body = new URLSearchParams({ username, password, grant_type: 'password' })
+export function login(company, username, password) {
+  const body = new URLSearchParams({ company, username, password, grant_type: 'password' })
   return safeFetch(`${BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -140,10 +152,11 @@ export function login(username, password) {
   })
 }
 
-export const register = (name, email, password, requestedRole = '') =>
+export const register = (company, name, email, password, requestedRole = '') =>
   request('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ name, email, password, requested_role: requestedRole }),
+    body: JSON.stringify({ company, name, email, password,
+                           requested_role: requestedRole }),
   })
 
 // ── Invite codes ──────────────────────────────────────────────────── //

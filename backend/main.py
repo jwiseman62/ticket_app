@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import (
-    Depends, FastAPI, File, Header, HTTPException, Query, Request,
+    Depends, FastAPI, File, Form, Header, HTTPException, Query, Request,
     Response, UploadFile, status,
 )
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +20,9 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
+from database import (
+    cross_org, set_current_org,
+)
 from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES, LOCKOUT_MINUTES, TERMS_VERSION,
     clear_failed_logins, create_access_token, get_current_user, hash_password,
@@ -42,6 +45,7 @@ from models import (
     ResendCodeRequest, VerifyRequest,
     UserCreate, UserDB, UserEmailUpdate, UserOut, UserPasswordReset, UserRoleUpdate,
     UserLevelUpdate, UserPlanUpdate, PlanOut, VALID_PLANS,
+    OrganizationDB,
 )
 from seed_articles import SEED_ARTICLES
 
@@ -117,19 +121,25 @@ ALLOWED_EXTENSIONS = {
 }
 
 
-def _seed_articles_once() -> None:
-    db = next(get_db())
-    try:
-        if db.query(ArticleDB).count() == 0:
-            now = utc_now_iso()
-            for a in SEED_ARTICLES:
-                db.add(ArticleDB(**a, created_at=now, updated_at=now))
-            db.commit()
-    finally:
-        db.close()
+def seed_articles_for_org(db: Session, org_id: int) -> int:
+    """Give a new company a starter knowledge base.
+
+    Articles are company-owned like everything else, so this runs once per
+    company when it is founded rather than once per database at import. A
+    new customer starts with something in the knowledge base rather than an
+    empty page.
+    """
+    set_current_org(db, org_id)
+    if db.query(ArticleDB).count():
+        return 0
+    now = utc_now_iso()
+    for a in SEED_ARTICLES:
+        db.add(ArticleDB(**a, org_id=org_id, created_at=now, updated_at=now))
+    return len(SEED_ARTICLES)
 
 
-_seed_articles_once()
+# Articles are seeded per company — see seed_articles_for_org, called
+# when a company is founded.
 
 app = FastAPI(title="Tech Help API", version="2.0.0")
 
@@ -430,12 +440,20 @@ def _mark_signed_in(db: Session, user: UserDB) -> dict:
     """Record the login and mint a token."""
     user.last_login = utc_now_iso()
     db.commit()
+    org = db.query(OrganizationDB).filter(OrganizationDB.id == user.org_id).first()
     token = create_access_token(
-        {"sub": user.name, "role": user.role},
+        # The company goes in the token, not just the username. Usernames are
+        # only unique within a company now, so a token saying "jsmith" and
+        # nothing else would be ambiguous — and forgeable into another
+        # company's account of the same name.
+        {"sub": user.name, "role": user.role, "org": user.org_id},
         expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     )
     return {"access_token": token, "token_type": "bearer",
             "role": user.role, "name": user.name,
+            "company": org.name if org else "",
+            "company_slug": org.slug if org else "",
+            "plan": org.plan if org else "starter",
             # Saves the client a round trip: it knows to show the acceptance
             # screen the moment the token lands.
             "terms_required": terms_outstanding(user),
@@ -452,19 +470,48 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
     the signup form let anyone pick "Both" and hand themselves admin rights
     over the whole system.
 
-    The one exception is bootstrapping: on a completely empty database the
-    first account becomes the admin, because otherwise nobody could ever
-    promote anyone.
+    Two paths, decided by whether the company already exists:
+
+      the company is new   -> it is created and this account administers it,
+                              which is how a customer onboards;
+      the company exists   -> this account joins it as a User, and an admin
+                              there can promote them.
     """
+    if not str(body.company or "").strip():
+        raise HTTPException(status_code=400, detail="A company name is required.")
+
+    # Resolve the company first: it decides the tenancy context for every
+    # query below, including the "is this name taken" checks, which must ask
+    # "taken in THIS company" rather than "taken anywhere".
+    org = find_org(db, body.company)
+    founding = org is None
+    if founding:
+        org = OrganizationDB(
+            slug=org_slug(body.company),
+            name=str(body.company).strip()[:80],
+            plan="starter",
+            created_at=utc_now_iso(),
+        )
+        db.add(org)
+        db.flush()                     # org.id is needed below
+    set_current_org(db, org.id)
+
     if db.query(UserDB).filter(UserDB.name == body.name).first():
-        raise HTTPException(status_code=400, detail="Username already exists")
+        raise HTTPException(status_code=400,
+                            detail="That username is taken at this company")
     if db.query(UserDB).filter(UserDB.email == body.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    is_first_user = db.query(UserDB).count() == 0
+    # Whoever creates a company administers it. Without this a new customer
+    # would sign up and have nobody able to manage them.
+    is_first_user = founding or db.query(UserDB).count() == 0
     role = "Both" if is_first_user else "Requester"
 
+    if founding:
+        seed_articles_for_org(db, org.id)
+
     user = UserDB(
+        org_id=org.id,
         name=body.name,
         email=body.email,
         role=role,
@@ -487,8 +534,49 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
     return user
 
 
+def org_slug(text_value: str) -> str:
+    """Normalise whatever someone typed into a company's slug.
+
+    "Acme Corp", "acme corp", "ACME  CORP" and "Acme-Corp" all have to reach
+    the same company, or the login form is a guessing game.
+    """
+    out = "".join(c.lower() if c.isalnum() else "-" for c in (text_value or ""))
+    while "--" in out:
+        out = out.replace("--", "-")
+    return out.strip("-")[:60]
+
+
+def find_org(db: Session, typed: str):
+    """Resolve whatever someone typed into a company.
+
+    Tried in order: the exact slug, then the slugified display name. So a
+    company stored as slug "northwind" with the name "Northwind Traders" is
+    reachable by either — people type the name they see on the sign-in page,
+    not the slug, and a login form that rejects the company's own name is a
+    login form nobody gets past.
+
+    Organizations are not company-owned, so this query is deliberately
+    unfiltered: it is how a request discovers which company it is in.
+    """
+    typed = str(typed or "").strip()
+    if not typed:
+        return None
+    slug = org_slug(typed)
+    hit = db.query(OrganizationDB).filter(OrganizationDB.slug == slug).first()
+    if hit:
+        return hit
+    # Fall back to matching the display name, slug-normalised on both sides
+    # so case and spacing don't matter.
+    for org in db.query(OrganizationDB).all():
+        if org_slug(org.name) == slug:
+            return org
+    return None
+
+
 @app.post("/auth/login")
-def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(form: OAuth2PasswordRequestForm = Depends(),
+          company: str = Form(""),
+          db: Session = Depends(get_db)):
     """Authenticate.
 
     Wrong credentials always return the same message whether or not the
@@ -501,6 +589,14 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
         detail="Incorrect username or password",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+    # Resolve the company first. A wrong company name gives the same answer
+    # as a wrong password, so the form can't be used to discover which
+    # companies have accounts here.
+    org = find_org(db, company)
+    if not org:
+        raise bad_credentials
+    set_current_org(db, org.id)
 
     user = db.query(UserDB).filter(UserDB.name == form.username).first()
     if not user:
@@ -686,6 +782,8 @@ def create_user(body: AdminUserCreate, db: Session = Depends(get_db),
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = UserDB(
+        # An admin can only ever create users inside their own company.
+        org_id=current_user.org_id,
         name=body.name,
         email=body.email,
         role=body.role,
@@ -914,6 +1012,7 @@ def create_invite(body: InviteCreate, db: Session = Depends(get_db),
     expires = (utc_now() + timedelta(days=body.expires_days)).isoformat(timespec="seconds")
 
     invite = InviteCodeDB(
+        org_id=current_user.org_id,
         code=code, role=body.role, note=body.note.strip(),
         created_by=current_user.name, created_at=utc_now_iso(),
         expires_at=expires, max_uses=body.max_uses, uses=0, revoked=0,
@@ -1095,7 +1194,8 @@ def create_article(body: ArticleCreate, db: Session = Depends(get_db),
                    current_user: UserDB = Depends(get_current_user)):
     _require_admin(current_user)
     now = utc_now_iso()
-    a = ArticleDB(**body.model_dump(), created_at=now, updated_at=now)
+    a = ArticleDB(**body.model_dump(), org_id=current_user.org_id,
+                  created_at=now, updated_at=now)
     db.add(a)
     db.commit()
     db.refresh(a)
@@ -1435,6 +1535,7 @@ def start_conversation(body: ConversationStart, db: Session = Depends(get_db),
                    .order_by(ConversationDB.updated_at.desc()).first())
         if not convo:
             convo = ConversationDB(
+                org_id=current_user.org_id,
                 kind="helpdesk", requester=current_user.name, technician="",
                 subject=body.subject.strip()[:120],
                 created_at=now, updated_at=now, requester_read_at=now,
@@ -1461,6 +1562,7 @@ def start_conversation(body: ConversationStart, db: Session = Depends(get_db),
                    .order_by(ConversationDB.updated_at.desc()).first())
         if not convo:
             convo = ConversationDB(
+                org_id=current_user.org_id,
                 kind="direct", requester=current_user.name,
                 technician=other.name, subject=body.subject.strip()[:120],
                 created_at=now, updated_at=now, requester_read_at=now,
@@ -1469,7 +1571,8 @@ def start_conversation(body: ConversationStart, db: Session = Depends(get_db),
     db.add(convo)
     db.flush()
 
-    db.add(MessageDB(conversation_id=convo.id, sender=current_user.name,
+    db.add(MessageDB(org_id=current_user.org_id,
+                     conversation_id=convo.id, sender=current_user.name,
                      body=body.body, created_at=now))
     convo.updated_at = now
     _set_read_mark(convo, current_user, now)
@@ -1523,7 +1626,8 @@ def post_message(conversation_id: int, body: MessageIn,
             and not str(convo.technician or "")):
         convo.technician = current_user.name
 
-    msg = MessageDB(conversation_id=convo.id, sender=current_user.name,
+    msg = MessageDB(org_id=current_user.org_id,
+                    conversation_id=convo.id, sender=current_user.name,
                     body=body.body, created_at=now)
     db.add(msg)
     convo.updated_at = now
@@ -1634,6 +1738,7 @@ def create_announcement(body: AnnouncementIn, db: Session = Depends(get_db),
     _retire_pinned(db, now)
 
     row = AnnouncementDB(
+        org_id=current_user.org_id,
         title=body.title, body=body.body, level=body.level,
         author=current_user.name, created_at=now, updated_at=now,
         retired_at="",
@@ -1852,6 +1957,7 @@ def create_ticket(body: TicketCreate, db: Session = Depends(get_db),
         history.append(f"[{now}] Intake survey completed ({len(body.survey)} answers)")
 
     ticket = TicketDB(
+        org_id=current_user.org_id,
         title=body.title, description=body.description, status=body.status,
         priority=body.priority, created_at=now, updated_at=now,
         requester=body.requester, technician=body.technician, due_date=body.due_date,
@@ -2082,6 +2188,7 @@ def add_comment(ticket_id: int, body: CommentCreate, db: Session = Depends(get_d
 
     now = utc_now_iso()
     comment = CommentDB(
+        org_id=current_user.org_id,
         ticket_id=ticket_id, author=current_user.name, author_role=current_user.role,
         body=body.body.strip(), created_at=now,
     )
@@ -2179,6 +2286,7 @@ def upload_attachment(ticket_id: int, file: UploadFile = File(...),
 
     now = utc_now_iso()
     att = AttachmentDB(
+        org_id=current_user.org_id,
         ticket_id=ticket_id, filename=file.filename or stored_name,
         stored_name=stored_name, content_type=file.content_type or "",
         size=size, uploaded_by=current_user.name, uploaded_at=now,
@@ -2244,7 +2352,8 @@ def delete_attachment(attachment_id: int, db: Session = Depends(get_db),
 # on helpers defined further down the file. migrate() adds the ref column;
 # this fills it in for tickets that predate it.
 
-with SessionLocal() as _db:
+with cross_org("startup backfill spans every company's tickets"), \
+     SessionLocal() as _db:
     _backfilled = backfill_ticket_refs(_db)
     if _backfilled:
         print(f"  backfilled {_backfilled} ticket reference(s)")
@@ -2329,37 +2438,38 @@ def list_plans():
     return PLANS
 
 
+def _my_org(db: Session, user: UserDB) -> OrganizationDB:
+    org = db.query(OrganizationDB).filter(OrganizationDB.id == user.org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return org
+
+
 @app.get("/account/plan")
-def get_my_plan(current_user: UserDB = Depends(get_current_user)):
-    return {"plan": str(current_user.plan or "starter")}
+def get_my_plan(db: Session = Depends(get_db),
+                current_user: UserDB = Depends(get_current_user)):
+    org = _my_org(db, current_user)
+    return {"plan": org.plan, "company": org.name, "company_slug": org.slug,
+            # Everyone can see which plan their company is on; only an
+            # administrator can change it.
+            "can_change": current_user.role == "Both"}
 
 
 @app.post("/account/plan")
 def set_my_plan(body: UserPlanUpdate,
                 db: Session = Depends(get_db),
-                current_user: UserDB = Depends(get_current_user)):
-    """Change your own plan.
+                current_user: UserDB = Depends(require_admin)):
+    """Change the company's plan.
 
-    No payment, no proration, no confirmation step — this is a demonstration
-    of what the flow looks like, not a billing system. Downgrades are allowed
-    freely for the same reason: there is nothing to lose by downgrading
-    because nothing is gated.
+    Admin-only, because the subscription belongs to the company rather than
+    to the person signed in — one user should not be able to downgrade their
+    employer. No payment, no proration: this demonstrates the flow, it is
+    not a billing system.
     """
-    current_user.plan = body.plan
+    org = _my_org(db, current_user)
+    org.plan = body.plan
     db.commit()
-    return {"plan": current_user.plan}
-
-
-@app.patch("/users/{user_id}/plan", response_model=UserOut)
-def set_user_plan(user_id: int, body: UserPlanUpdate,
-                  db: Session = Depends(get_db),
-                  current_user: UserDB = Depends(require_admin)):
-    user = db.query(UserDB).filter(UserDB.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.plan = body.plan
-    db.commit(); db.refresh(user)
-    return user
+    return {"plan": org.plan, "company": org.name}
 
 
 # ═══════════════════════ TECHNICIAN LEVELS ═══════════════════════ #

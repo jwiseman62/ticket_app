@@ -8,8 +8,10 @@ variable, so no code changes are needed to switch.
 import os
 import re
 
+from datetime import datetime, timezone
+from sqlalchemy import event
 from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.orm import sessionmaker, DeclarativeBase
+from sqlalchemy.orm import sessionmaker, DeclarativeBase, Session, with_loader_criteria
 
 # ── Connection URL ──────────────────────────────────────────────── #
 
@@ -72,6 +74,8 @@ def get_db():
         yield db
     finally:
         db.close()
+        # Nothing to reset: the company lives on the session, and each
+        # request gets its own.
 
 
 # ── Migrations ──────────────────────────────────────────────────── #
@@ -122,7 +126,6 @@ _USER_COLUMNS = {
     "terms_version":     "VARCHAR DEFAULT ''",
     "terms_accepted_at": "VARCHAR DEFAULT ''",
     "tech_level":        "VARCHAR DEFAULT ''",
-    "plan":              "VARCHAR DEFAULT 'starter'",
 }
 
 _ATTACHMENT_COLUMNS = {
@@ -135,6 +138,178 @@ def _existing_columns(inspector, table: str) -> set:
     if not inspector.has_table(table):
         return set()
     return {col["name"] for col in inspector.get_columns(table)}
+
+
+# ══════════════════════ Company isolation ══════════════════════ #
+#
+# Every SELECT against a table that inherits TenantMixin is narrowed to one
+# company automatically, by the listener below. This is deliberate: the
+# alternative was adding a filter to 63 query sites and never forgetting one
+# on any future query either, which is not a thing people are good at.
+#
+# Three properties worth stating plainly:
+#
+#   It fails CLOSED. A tenant query with no company in context raises
+#   TenancyError rather than returning every company's rows. A bug therefore
+#   shows up as a 500 in testing, not as a data leak in production.
+#
+#   It covers every access path, not just .filter(). session.get(Ticket, id)
+#   for another company's ticket returns None, so ids cannot be walked.
+#
+#   Escaping it is explicit and greppable. Sign-in has to find a user before
+#   it knows which company they are in, so it runs through cross_org(), and
+#   every such place has to say why.
+
+class TenancyError(RuntimeError):
+    """A company-owned table was queried with no company on the session."""
+
+
+def set_current_org(db, org_id) -> None:
+    """Bind this session to a company.
+
+    Deliberately on the Session and not in a ContextVar. FastAPI runs sync
+    dependencies and sync endpoints in SEPARATE threadpool workers, and a
+    context variable set inside one worker never reaches the other — the
+    dependency would scope itself correctly while the endpoint it feeds ran
+    unscoped. The session object, by contrast, is the same instance for the
+    whole request, so whatever is bound here is what every query in that
+    request sees.
+    """
+    db.info["org_id"] = org_id
+
+
+class cross_org:
+    """Deliberately read across companies. Say why in `reason`.
+
+    Used by the demo reset and the startup backfill, which are about every
+    company by definition. Anywhere else, think twice.
+    """
+
+    def __init__(self, db_or_reason, reason: str = ""):
+        # Tolerates cross_org(db, "why") and cross_org("why") for the
+        # session-less callers that wrap a whole block.
+        if isinstance(db_or_reason, str):
+            self.db, self.reason = None, db_or_reason
+        else:
+            self.db, self.reason = db_or_reason, reason
+        if not self.reason:
+            raise ValueError("cross_org() requires a reason")
+        self._prev = None
+
+    def __enter__(self):
+        if self.db is not None:
+            self._prev = self.db.info.get("cross_org")
+            self.db.info["cross_org"] = True
+        else:
+            self._prev = _GLOBAL_CROSS_ORG[0]
+            _GLOBAL_CROSS_ORG[0] = True
+        return self
+
+    def __exit__(self, *exc):
+        if self.db is not None:
+            self.db.info["cross_org"] = self._prev
+        else:
+            _GLOBAL_CROSS_ORG[0] = self._prev
+        return False
+
+
+# Only for process-wide operations with no session in hand yet (startup
+# backfill, the demo reset). A list so the flag is mutable from the class.
+_GLOBAL_CROSS_ORG = [False]
+
+
+def _install_tenant_filter() -> None:
+    from models import TenantMixin
+
+    @event.listens_for(Session, "do_orm_execute")
+    def _scope_to_company(state):          # noqa: ANN001 - SQLAlchemy signature
+        if not state.is_select:
+            return
+        if (_GLOBAL_CROSS_ORG[0]
+                or state.session.info.get("cross_org")
+                or state.execution_options.get("cross_org")):
+            return
+
+        # Queries against organizations, or anything else not company-owned,
+        # pass straight through.
+        if not any(issubclass(m.class_, TenantMixin) for m in state.all_mappers):
+            return
+
+        org_id = state.session.info.get("org_id")
+        if org_id is None:
+            raise TenancyError(
+                "A company-owned table was queried with no company bound to "
+                "the session. Either the request is missing authentication, "
+                "or the access is deliberate and belongs inside "
+                "cross_org(db, reason=...).")
+
+        state.statement = state.statement.options(
+            with_loader_criteria(TenantMixin,
+                                 lambda cls: cls.org_id == org_id,
+                                 include_aliases=True))
+
+
+# Every table that belongs to a customer company. Existing rows default to
+# org 1, the company created by _ensure_default_org below — on an upgrade
+# there is exactly one tenant's worth of data and it all belongs to them.
+_TENANT_TABLES = (
+    "users", "tickets", "comments", "attachments", "conversations",
+    "messages", "announcements", "invite_codes", "articles",
+)
+
+_ORG_COLUMN = {"org_id": "INTEGER DEFAULT 1"}
+
+
+def _ensure_default_org() -> None:
+    """Give a pre-multi-tenant database the company its data now belongs to.
+
+    Runs before the unique index is swapped, because rows with a NULL org_id
+    would make the composite index meaningless.
+    """
+    with engine.begin() as conn:
+        exists = conn.execute(text("SELECT id FROM organizations WHERE id = 1")).first()
+        if not exists:
+            # Only insert when there is data to adopt. A genuinely fresh
+            # database gets its companies from the seeder instead.
+            has_users = conn.execute(text("SELECT 1 FROM users LIMIT 1")).first()
+            if has_users:
+                conn.execute(text(
+                    "INSERT INTO organizations (id, slug, name, plan, created_at) "
+                    "VALUES (1, :slug, :name, 'starter', :now)"
+                ), {"slug": "default", "name": "Default Company",
+                    "now": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+                print("  migrated: adopted existing data into 'Default Company'")
+        # Anything that slipped in without one.
+        for table in _TENANT_TABLES:
+            conn.execute(text(f"UPDATE {table} SET org_id = 1 WHERE org_id IS NULL"))
+
+
+def _swap_user_unique_index() -> None:
+    """Global unique username -> unique per company.
+
+    The constraint lives in a named index rather than in the table
+    definition, so this is a drop and a create on both SQLite and
+    PostgreSQL — no table rebuild, no data copy.
+    """
+    inspector = inspect(engine)
+    names = {ix["name"] for ix in inspector.get_indexes("users")}
+    if "ix_users_org_name" in names and "ix_users_name" not in names:
+        return
+    with engine.begin() as conn:
+        if "ix_users_name" in names:
+            conn.execute(text("DROP INDEX ix_users_name"))
+            print("  migrated: dropped the global unique index on users.name")
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_org_name "
+            "ON users (org_id, name)"))
+        # Lookups by name alone are gone, but name still gets searched
+        # within a company, so keep a plain index on it.
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_users_name_plain ON users (name)"))
+        print("  migrated: users are now unique per company")
+
+
+_install_tenant_filter()
 
 
 def migrate() -> None:
@@ -151,6 +326,7 @@ def migrate() -> None:
         ("conversations", _CONVERSATION_COLUMNS),
         ("users",       _USER_COLUMNS),
         ("attachments", _ATTACHMENT_COLUMNS),
+        *((t, _ORG_COLUMN) for t in _TENANT_TABLES),
     ):
         present = _existing_columns(inspector, table)
         if not present:
@@ -164,6 +340,11 @@ def migrate() -> None:
             for table, name, sql_type in plan:
                 conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {sql_type}'))
                 print(f"  migrated: {table}.{name} added")
+
+    # Order matters: back-fill org_id before the composite index is built
+    # on it, or the index is created over nulls.
+    _ensure_default_org()
+    _swap_user_unique_index()
 
     # Create indexes separately. IF NOT EXISTS is supported by both SQLite
     # and PostgreSQL, so this is safe to run on every start.
