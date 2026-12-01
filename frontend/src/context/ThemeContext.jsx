@@ -4,7 +4,21 @@ const ThemeContext = createContext(null)
 
 const STORAGE_KEY = 'theme'
 
-/** Read the stored choice, or fall back to the OS setting. */
+/* Stored in place of a theme name by useSystemTheme(). A distinct value
+   rather than an absent key, because an absent key now means "dark". */
+const FOLLOW_SYSTEM = 'system'
+
+/* Read the stored choice, or fall back to dark.
+ *
+ * Dark is the product's own default rather than the operating system's
+ * preference: it is what the interface was designed in, and a first-time
+ * visitor on a light-themed machine should still see it that way. Someone
+ * who prefers light picks it once and that choice is kept forever —
+ * useSystemTheme() below hands control back to the OS for anyone who
+ * would rather follow it.
+ *
+ * Must stay in step with the inline script in index.html, which runs the
+ * same decision before first paint so the page never flashes. */
 function initialTheme() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)
@@ -12,10 +26,7 @@ function initialTheme() {
   } catch {
     // localStorage can throw in private browsing modes
   }
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  }
-  return 'light'
+  return 'dark'
 }
 
 export function ThemeProvider({ children }) {
@@ -25,25 +36,33 @@ export function ThemeProvider({ children }) {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     try {
-      localStorage.setItem(STORAGE_KEY, theme)
+      // Don't overwrite "system" with the theme it happens to resolve to —
+      // that would silently turn following the OS into a fixed choice.
+      if (localStorage.getItem(STORAGE_KEY) !== FOLLOW_SYSTEM) {
+        localStorage.setItem(STORAGE_KEY, theme)
+      }
     } catch {
       // ignore write failures
     }
   }, [theme])
 
-  // Follow the OS if the user has never made an explicit choice
+  /* Follow the OS only for someone who asked to.
+   *
+   * This used to key off "no stored choice", which worked while no choice
+   * meant "follow the OS". It no longer does — no choice now means dark —
+   * so following the OS is its own stored value. */
   useEffect(() => {
     if (!window.matchMedia) return
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
 
     const onChange = (e) => {
-      let hasChoice = false
+      let following = false
       try {
-        hasChoice = localStorage.getItem(STORAGE_KEY) !== null
+        following = localStorage.getItem(STORAGE_KEY) === FOLLOW_SYSTEM
       } catch {
-        hasChoice = false
+        following = false
       }
-      if (!hasChoice) setTheme(e.matches ? 'dark' : 'light')
+      if (following) setTheme(e.matches ? 'dark' : 'light')
     }
 
     mq.addEventListener('change', onChange)
@@ -51,13 +70,18 @@ export function ThemeProvider({ children }) {
   }, [])
 
   const toggleTheme = useCallback(() => {
-    setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+    setTheme((t) => {
+      const next = t === 'dark' ? 'light' : 'dark'
+      // Picking a side ends "follow the OS".
+      try { localStorage.setItem(STORAGE_KEY, next) } catch { /* ignore */ }
+      return next
+    })
   }, [])
 
   /** Forget the manual choice and go back to following the OS. */
   const useSystemTheme = useCallback(() => {
     try {
-      localStorage.removeItem(STORAGE_KEY)
+      localStorage.setItem(STORAGE_KEY, FOLLOW_SYSTEM)
     } catch {
       // ignore
     }

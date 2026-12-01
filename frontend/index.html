@@ -3,24 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#2563eb" />
+    <meta name="theme-color" content="#060B18" />
     <title>Tech Help</title>
+
+    <!-- Typefaces are bundled, not fetched; see src/main.jsx. -->
+
     <script>
       // Applied before first paint so the page never flashes the wrong theme.
       // Mirrors the logic in src/context/ThemeContext.jsx.
+      //
+      // Dark is the default now, not the OS setting: it is the design the
+      // product is built around, and someone arriving on a light-themed
+      // machine should still see it the way it was meant to look. An
+      // explicit choice, once made, always wins.
       (function () {
         try {
           var saved = localStorage.getItem('theme');
-          var theme = (saved === 'light' || saved === 'dark')
-            ? saved
-            : (window.matchMedia &&
-               window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          var theme =
+            saved === 'light' ? 'light'
+            : saved === 'system'
+              ? (window.matchMedia &&
+                 window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+              : 'dark';
           document.documentElement.setAttribute('data-theme', theme);
           // Paint the page background immediately, before the stylesheet loads
           document.documentElement.style.backgroundColor =
-            theme === 'dark' ? '#0f172a' : '#f1f5f9';
+            theme === 'dark' ? '#060B18' : '#F3F6FC';
         } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.setAttribute('data-theme', 'dark');
+          document.documentElement.style.backgroundColor = '#060B18';
         }
       })();
     </script>

@@ -10,18 +10,29 @@ import { ticketRef } from '../utils/tickets.js'
 
 // ── Sub-components ────────────────────────────────────────────────── //
 
-function StatCard({ label, value, color, note, to }) {
+/* A figure and what it counts.
+ *
+ * `tone` names a meaning rather than a colour, and the stylesheet decides
+ * what that looks like in each theme. The previous version took a hex
+ * string per tile and passed it straight to an inline style, so the six
+ * tiles were painted in six hard-coded light-theme colours that stayed
+ * exactly the same when the page went dark.
+ *
+ * Only three tones carry colour. Total, Closed and Archived are counts,
+ * not states — nothing is wrong with them and nothing is waiting on them,
+ * so they are set in the ordinary text colour. Spending a colour on them
+ * would cost the colours that mean something. */
+function StatCard({ label, value, tone = 'neutral', note, to }) {
   const body = (
     <>
-      <div className="stat-value" style={{ color }}>{value}</div>
+      <div className="stat-value">{value}</div>
       <div className="stat-label">{label}</div>
       {note && <div className="stat-note">{note}</div>}
     </>
   )
+  const cls = `stat-card tone-${tone}`
   // A tile that stands for a place you can go should take you there.
-  return to
-    ? <Link to={to} className="stat-card" style={{ borderTopColor: color }}>{body}</Link>
-    : <div className="stat-card" style={{ borderTopColor: color }}>{body}</div>
+  return to ? <Link to={to} className={cls}>{body}</Link> : <div className={cls}>{body}</div>
 }
 
 /** "24 hours" reads better than "1 day" for the usual one-day window. */
@@ -43,7 +54,7 @@ function BarChart({ data, colorMap }) {
               className="bar-fill"
               style={{
                 width:      `${(value / max) * 100}%`,
-                background: colorMap[label] ?? '#2563eb',
+                background: colorMap[label] ?? 'var(--primary)',
               }}
             />
           </div>
@@ -56,8 +67,22 @@ function BarChart({ data, colorMap }) {
 
 // ── Helpers ───────────────────────────────────────────────────────── //
 
-const STATUS_COLORS   = { Open: '#2563eb', 'In Progress': '#d97706', Closed: '#64748b' }
-const PRIORITY_COLORS = { High: '#dc2626', Medium: '#d97706', Low: '#16a34a' }
+/* Bar colours, as theme variables rather than literals.
+ *
+ * These were hex strings fixed at the light palette, so on a dark page the
+ * charts were drawn in colours that belonged to a different design. Going
+ * through the variables means a bar and the badge for the same status are
+ * necessarily the same colour, in both themes, forever. */
+const STATUS_COLORS = {
+  Open: 'var(--primary)',
+  'In Progress': 'var(--prio-med)',
+  Closed: 'var(--text-faint)',
+}
+const PRIORITY_COLORS = {
+  High: 'var(--prio-high)',
+  Medium: 'var(--prio-med)',
+  Low: 'var(--prio-low)',
+}
 
 // ── Page ─────────────────────────────────────────────────────────── //
 
@@ -108,33 +133,25 @@ export default function Home() {
 
       {/* Stat cards */}
       <div className="stat-cards">
-        <StatCard
-          label="Total"       value={stats.total}
-          color="#2563eb"
-        />
-        <StatCard
-          label="Open"        value={stats.by_status.Open}
-          color="#2563eb"
-        />
+        <StatCard label="Total" value={stats.total} />
+        <StatCard label="Open" value={stats.by_status.Open} tone="open" />
         <StatCard
           label="In Progress" value={stats.by_status['In Progress']}
-          color="#d97706"
+          tone="progress"
         />
         <StatCard
-          label="Closed"      value={stats.by_status.Closed}
-          color="#64748b"
+          label="Closed" value={stats.by_status.Closed}
           note={graceLabel(stats.grace_days)}
         />
         <StatCard
-          label="Archived"    value={stats.archived ?? 0}
-          color="#7c3aed"
-          note="searchable →"
+          label="Archived" value={stats.archived ?? 0}
+          note="searchable"
           to="/archive"
         />
         <StatCard
-          label="Overdue"     value={stats.overdue}
-          color={stats.overdue > 0 ? '#dc2626' : '#16a34a'}
-          note={stats.overdue > 0 ? 'needs attention' : 'all good ✓'}
+          label="Overdue" value={stats.overdue}
+          tone={stats.overdue > 0 ? 'overdue' : 'clear'}
+          note={stats.overdue > 0 ? 'needs attention' : 'none late'}
         />
       </div>
 

@@ -3,129 +3,218 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  color-scheme: light;
-
-  /* Brand */
-  --primary:      #2563eb;
-  --primary-dark: #1d4ed8;
-  --danger:       #dc2626;
-  --danger-dark:  #b91c1c;
-  --success:      #16a34a;
-  --on-primary:   #ffffff;
-
-  /* Surfaces */
-  --bg:           #f1f5f9;
-  --surface:      #ffffff;
-  --surface-2:    #f8fafc;
-  --border:       #e2e8f0;
-  --text:         #1e293b;
-  --text-muted:   #64748b;
-
-  /* Accent tint — selected rows, active nav, chips */
-  --accent-tint:        #eff6ff;
-  --accent-tint-border: #bfdbfe;
-
-  /* Priority accent bars */
-  --prio-high: #dc2626;
-  --prio-med:  #d97706;
-  --prio-low:  #16a34a;
-  --overdue:   #7f1d1d;
-
-  /* Priority badges */
-  --badge-high-bg: #fee2e2;  --badge-high-fg: #b91c1c;
-  --badge-med-bg:  #fef3c7;  --badge-med-fg:  #b45309;
-  --badge-low-bg:  #dcfce7;  --badge-low-fg:  #15803d;
-
-  /* Status badges */
-  --badge-open-bg:   #dbeafe;  --badge-open-fg:   #1d4ed8;
-  --badge-prog-bg:   #fef9c3;  --badge-prog-fg:   #a16207;
-  --badge-closed-bg: #f1f5f9;  --badge-closed-fg: #64748b;
-
-  /* Alerts */
-  --alert-error-bg:   #fee2e2;  --alert-error-fg:   #b91c1c;  --alert-error-border:   #fca5a5;
-  --alert-success-bg: #dcfce7;  --alert-success-fg: #15803d;  --alert-success-border: #86efac;
-
-  /* Warning panel — priority suggestion */
-  --warn-bg:     #fffbeb;
-  --danger-bg:   #fef2f2;
-  --warn-border: #fde68a;
-  --warn-fg:     #92400e;
-  --warn-fg-2:   #a16207;
-
-  /* Footer */
-  --footer-bg: #1e293b;
-
-  --shadow:       0 1px 3px rgba(0,0,0,.10), 0 1px 2px rgba(0,0,0,.06);
-  --shadow-md:    0 4px 6px -1px rgba(0,0,0,.10), 0 2px 4px -1px rgba(0,0,0,.06);
-  --radius:       6px;
-}
-
-/* ══════════════════ DARK THEME ══════════════════ */
-
-[data-theme="dark"] {
   color-scheme: dark;
 
-  /* Brand — brightened so it stays legible on dark surfaces.
-     primary-dark is *lighter* than primary here so hover still reads as
-     "lifted" rather than "sunken".
-     These are bright enough that WHITE button text would fail WCAG AA
-     (only ~3.7:1), so on dark we flip button text to deep navy instead,
-     which lands at 7:1. */
-  --primary:      #60a5fa;
-  --primary-dark: #93c5fd;
-  --danger:       #f87171;
-  --danger-dark:  #fca5a5;
-  --success:      #22c55e;
-  --on-primary:   #0f172a;
+  /* ── Type ───────────────────────────────────────────────────────────
+     Two families and a mono, each with one job.
 
-  --bg:           #0f172a;
-  --surface:      #1e293b;
-  --surface-2:    #263449;
-  --border:       #334155;
-  --text:         #e2e8f0;
-  --text-muted:   #94a3b8;
+     Space Grotesk sets anything that is meant to be read as a statement —
+     page titles, the hero, stat figures. It has enough character at large
+     sizes to carry a headline on its own, which is the point: the headline
+     IS the artwork on the marketing pages.
 
-  --accent-tint:        #1e3a5f;
-  --accent-tint-border: #1e40af;
+     IBM Plex Sans runs the interface. It was drawn for technical products,
+     it holds up at 13–14px where most of this application lives, and its
+     mono sibling means ticket references and timestamps sit in the same
+     voice rather than looking borrowed.
 
-  --prio-high: #ef4444;
-  --prio-med:  #f59e0b;
-  --prio-low:  #22c55e;
-  --overdue:   #dc2626;
+     Plex Mono is for machine-issued strings only — ticket refs, access
+     codes, timestamps. Not for labels, not for decoration. If a human
+     chose the characters, it isn't mono. */
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --font-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', monospace;
 
-  --badge-high-bg: #450a0a;  --badge-high-fg: #fca5a5;
-  --badge-med-bg:  #451a03;  --badge-med-fg:  #fcd34d;
-  --badge-low-bg:  #052e16;  --badge-low-fg:  #86efac;
+  /* ── Geometry ───────────────────────────────────────────────────────
+     Radius carries hierarchy rather than being one value everywhere: the
+     bigger the surface, the softer the corner. Controls are pills. */
+  --radius-xs:   6px;
+  --radius-sm:   8px;
+  --radius:      10px;
+  --radius-lg:   16px;
+  --radius-xl:   22px;
+  --radius-pill: 999px;
 
-  --badge-open-bg:   #172554;  --badge-open-fg:   #93c5fd;
-  --badge-prog-bg:   #422006;  --badge-prog-fg:   #fde047;
-  --badge-closed-bg: #334155;  --badge-closed-fg: #cbd5e1;
+  /* ── Dark is the default ────────────────────────────────────────────
+     Navy, not grey. The blue stays in the neutrals all the way down to
+     the page base, which is what separates this from the slate-grey that
+     every framework ships with. */
+  --bg:            #060B18;
+  --bg-elevated:   #0A1120;
+  --surface:       #0D1526;
+  --surface-2:     #141F36;
+  --surface-3:     #1B2947;
+  --border:        #1E2B47;
+  --border-subtle: #141E33;
+  --border-strong: #2C3D63;
+  --text:          #E6EDF8;
+  --text-muted:    #8FA3C4;
+  --text-faint:    #5F7296;
 
-  --alert-error-bg:   #450a0a;  --alert-error-fg:   #fca5a5;  --alert-error-border:   #7f1d1d;
-  --alert-success-bg: #052e16;  --alert-success-fg: #86efac;  --alert-success-border: #166534;
+  /* Accent — text, links, active states, rings, small fills.
+     Light enough to read on every surface above (7.9:1 at worst). */
+  --primary:      #8FB4FF;
+  --primary-dark: #B3CCFF;
+  --on-primary:   #071021;
 
-  --warn-bg:     #422006;
-  --danger-bg:   #450a0a;
-  --warn-border: #78350f;
-  --warn-fg:     #fcd34d;
-  --warn-fg-2:   #fbbf24;
+  /* Action — the filled button. A saturated electric blue carrying white
+     text at 5.17:1, kept separate from --primary because one colour
+     cannot be both a readable link on navy and a fill behind white. */
+  --btn-fill:       #2563EB;
+  --btn-fill-hover: #3366FF;
+  --btn-fill-text:  #FFFFFF;
 
-  --footer-bg: #020617;
+  --danger:       #FF7B8A;
+  --danger-dark:  #FFA2AC;
+  --danger-fill:  #D92D43;
+  --success:      #4FE0B0;
 
-  /* Shadows need more punch to register against a dark background */
-  --shadow:    0 1px 3px rgba(0,0,0,.45), 0 1px 2px rgba(0,0,0,.35);
-  --shadow-md: 0 4px 6px -1px rgba(0,0,0,.55), 0 2px 4px -1px rgba(0,0,0,.4);
+  /* Accent tint — selected rows, active nav, chips */
+  --accent-tint:        #10224A;
+  --accent-tint-border: #27417A;
+
+  /* ── State ──────────────────────────────────────────────────────────
+     The only colours in the application that mean anything. Everything
+     else is navy, blue or grey, so that when something here appears it is
+     the thing the eye goes to. */
+  --prio-high: #FF5A6E;
+  --prio-med:  #FFB020;
+  --prio-low:  #2ED3A7;
+  --overdue:   #FF3355;
+
+  --badge-high-bg: #2B0E17;  --badge-high-fg: #FF8E9B;
+  --badge-med-bg:  #2A1B05;  --badge-med-fg:  #FFC24D;
+  --badge-low-bg:  #06241C;  --badge-low-fg:  #5FE3B8;
+
+  --badge-open-bg:   #0E1E42;  --badge-open-fg:   #8FB4FF;
+  --badge-prog-bg:   #2A1B05;  --badge-prog-fg:   #FFC24D;
+  --badge-closed-bg: #18233C;  --badge-closed-fg: #9DB0CE;
+
+  --alert-error-bg:   #230B12;  --alert-error-fg:   #FF8E9B;  --alert-error-border:   #5B1B28;
+  --alert-success-bg: #05211A;  --alert-success-fg: #5FE3B8;  --alert-success-border: #11513F;
+
+  --warn-bg:     #241705;
+  --danger-bg:   #230B12;
+  --warn-border: #5A3B0C;
+  --warn-fg:     #FFC24D;
+  --warn-fg-2:   #FFB020;
+
+  --footer-bg: #04070F;
+
+  /* ── Elevation ──────────────────────────────────────────────────────
+     On a dark page a drop shadow is nearly invisible and a grey smudge
+     under every card is the thing that makes dark interfaces look cheap.
+     Depth here comes from a hairline and a one-pixel highlight along the
+     top edge — the way light actually catches a raised surface — with the
+     shadow only deep enough to separate overlays from the page. */
+  --ring:        inset 0 1px 0 rgba(255,255,255,.04);
+  --shadow:      0 1px 2px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.04);
+  --shadow-md:   0 8px 24px -8px rgba(0,0,0,.70), inset 0 1px 0 rgba(255,255,255,.05);
+  --shadow-lg:   0 24px 60px -16px rgba(0,0,0,.80), inset 0 1px 0 rgba(255,255,255,.06);
+  --focus-ring:  0 0 0 3px rgba(143,180,255,.28);
+  --glow-action: 0 6px 24px -6px rgba(37,99,235,.55);
+
+  /* Hero only. Never behind data. */
+  --glow-1: rgba(45,106,255,.45);
+  --glow-2: rgba(124,92,255,.30);
+  --glow-3: rgba(0,209,255,.18);
+}
+
+/* ══════════════════ LIGHT THEME ══════════════════
+   Not an inversion. The same blue, the same state colours and the same
+   geometry, re-weighted for paper: the tints go pale, the hairlines go
+   grey-blue, and elevation goes back to a soft shadow because on white a
+   shadow is how a raised thing actually reads. */
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg:            #F3F6FC;
+  --bg-elevated:   #FFFFFF;
+  --surface:       #FFFFFF;
+  --surface-2:     #F3F6FC;
+  --surface-3:     #E7EDF8;
+  --border:        #DCE4F2;
+  --border-subtle: #EBF0F9;
+  --border-strong: #C3CFE4;
+  --text:          #0F1A2E;
+  --text-muted:    #54678A;
+  --text-faint:    #7A8AA8;
+
+  --primary:      #1D4ED8;
+  --primary-dark: #1739A8;
+  --on-primary:   #FFFFFF;
+
+  --btn-fill:       #2563EB;
+  --btn-fill-hover: #1D4ED8;
+  --btn-fill-text:  #FFFFFF;
+
+  --danger:       #D92D43;
+  --danger-dark:  #AE1C30;
+  --danger-fill:  #D92D43;
+  --success:      #0E8F6F;
+
+  --accent-tint:        #E8EFFE;
+  --accent-tint-border: #BED2FB;
+
+  --prio-high: #D92D43;
+  --prio-med:  #C2730A;
+  --prio-low:  #0E8F6F;
+  --overdue:   #A3162A;
+
+  --badge-high-bg: #FDE8EB;  --badge-high-fg: #AE1C30;
+  --badge-med-bg:  #FDF1DC;  --badge-med-fg:  #8A5207;
+  --badge-low-bg:  #DCF7EF;  --badge-low-fg:  #0A6B53;
+
+  --badge-open-bg:   #E8EFFE;  --badge-open-fg:   #1739A8;
+  --badge-prog-bg:   #FDF1DC;  --badge-prog-fg:   #8A5207;
+  --badge-closed-bg: #EDF1F8;  --badge-closed-fg: #54678A;
+
+  --alert-error-bg:   #FDE8EB;  --alert-error-fg:   #AE1C30;  --alert-error-border:   #F6C2CA;
+  --alert-success-bg: #DCF7EF;  --alert-success-fg: #0A6B53;  --alert-success-border: #9FE4CE;
+
+  --warn-bg:     #FDF8EC;
+  --danger-bg:   #FDF2F4;
+  --warn-border: #F2DCA8;
+  --warn-fg:     #7A4A06;
+  --warn-fg-2:   #8A5207;
+
+  --footer-bg: #0A1120;
+
+  --ring:       inset 0 1px 0 rgba(255,255,255,.9);
+  --shadow:     0 1px 2px rgba(15,26,46,.06), 0 1px 3px rgba(15,26,46,.05);
+  --shadow-md:  0 10px 24px -10px rgba(15,26,46,.18), 0 2px 6px rgba(15,26,46,.05);
+  --shadow-lg:  0 24px 56px -18px rgba(15,26,46,.22);
+  --focus-ring: 0 0 0 3px rgba(37,99,235,.20);
+  --glow-action: 0 6px 20px -8px rgba(37,99,235,.45);
+
+  --glow-1: rgba(45,106,255,.22);
+  --glow-2: rgba(124,92,255,.16);
+  --glow-3: rgba(0,209,255,.12);
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: var(--font-ui);
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
   height: 100vh;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
+
+/* Headings speak in the display face. Tracking tightens as size grows —
+   Space Grotesk is drawn loose for UI sizes and needs pulling in once it
+   is being read as a shape rather than as words. */
+h1, h2, h3, .display {
+  font-family: var(--font-display);
+  letter-spacing: -.02em;
+  line-height: 1.12;
+}
+h1, .display { letter-spacing: -.035em; }
+h4, h5, h6 { font-family: var(--font-ui); letter-spacing: -.005em; }
 
 /* ── Auth pages ─────────────────────────────────────────────────────── */
 
@@ -474,15 +563,17 @@ input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"],
 select,
 textarea {
   width: 100%;
-  padding: .42rem .6rem;
+  padding: .52rem .75rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   font-size: .875rem;
   font-family: inherit;
   color: var(--text);
-  background: var(--surface);
+  /* Fields read as cut INTO the surface rather than sitting on it, which
+     is what tells you at a glance where you can type. */
+  background: var(--surface-2);
   outline: none;
-  transition: border-color .15s, box-shadow .15s;
+  transition: border-color .15s, box-shadow .15s, background .15s;
 }
 
 input:focus, select:focus, textarea:focus {
@@ -495,31 +586,53 @@ textarea { resize: vertical; }
 
 /* ── Buttons ──────────────────────────────────────────────────────────── */
 
+/* Controls are pills. A ticket queue is a wall of rectangles — the things
+   you can press should not be more rectangles. */
 .btn {
   display: inline-flex; align-items: center; justify-content: center;
-  gap: .3rem; padding: .42rem .8rem;
-  border: none; border-radius: var(--radius);
-  font-size: .875rem; font-weight: 500;
+  gap: .4rem; padding: .48rem .95rem;
+  border: 1px solid transparent; border-radius: var(--radius-pill);
+  font-size: .875rem; font-weight: 600; letter-spacing: -.005em;
   cursor: pointer; white-space: nowrap;
-  transition: background .15s, opacity .15s;
+  transition: background .15s, border-color .15s, box-shadow .2s, color .15s;
   text-decoration: none; line-height: 1.4;
 }
-.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-.btn-primary  { background: var(--primary); color: var(--on-primary); }
-.btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+/* The action colour. --btn-fill rather than --primary because --primary
+   has to stay readable as link text on navy, and no single blue does both
+   that and carrying white text at 4.5:1. */
+.btn-primary {
+  background: var(--btn-fill);
+  color: var(--btn-fill-text);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--btn-fill-hover);
+  /* Lift comes from the glow, not from lightening the fill, which would
+     take the white label below AA. */
+  box-shadow: var(--glow-action);
+}
 
-.btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-.btn-secondary:hover:not(:disabled) { background: var(--border); }
+.btn-secondary {
+  background: var(--surface-2); color: var(--text);
+  border-color: var(--border);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-3); border-color: var(--border-strong);
+}
 
-.btn-danger { background: var(--danger); color: var(--on-primary); }
-.btn-danger:hover:not(:disabled) { background: var(--danger-dark); }
+.btn-danger { background: var(--danger-fill); color: #fff; }
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-fill);
+  box-shadow: 0 6px 20px -6px rgba(217,45,67,.55);
+}
 
 .btn-ghost { background: transparent; color: var(--text-muted); }
-.btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
+.btn-ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 
 .btn-block { width: 100%; }
-.btn-sm { padding: .22rem .5rem; font-size: .75rem; }
+.btn-sm { padding: .26rem .65rem; font-size: .75rem; }
 
 /* ── Alerts ───────────────────────────────────────────────────────────── */
 
@@ -723,7 +836,10 @@ a.stat-card:hover {
 .stat-card:hover { box-shadow: var(--shadow-md); }
 
 .stat-value { font-size: 2rem; font-weight: 800; line-height: 1; margin-bottom: .3rem; }
-.stat-label { font-size: .8rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+/* Sentence case. Tracked-out capitals above every figure is the house
+   style of every dashboard template; the label is supporting information
+   and should read like it. */
+.stat-label { font-size: .8rem; font-weight: 500; color: var(--text-muted); letter-spacing: 0; }
 .stat-note  { font-size: .72rem; color: var(--text-muted); margin-top: .25rem; }
 
 /* ── Charts ─────────────────────────────────────────────────────── */
@@ -894,282 +1010,38 @@ a.stat-card:hover {
    LANDING PAGE
 ══════════════════════════════════════════════════════════════════ */
 
-.landing {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-}
 
 /* ── Landing nav ─────────────────────────────────────────────────── */
 
-.landing-nav {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  box-shadow: var(--shadow);
-}
-
-.landing-nav-inner {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 0 1.5rem;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.landing-brand {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  text-decoration: none;
-}
-
-.landing-brand-icon { font-size: 1.2rem; }
-.landing-brand-name {
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--primary);
-}
-
-.landing-nav-links {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-}
 
 /* ── Hero ────────────────────────────────────────────────────────── */
 
-.hero {
-  display: flex;
-  align-items: center;
-  gap: 3rem;
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 4rem 1.5rem 3.5rem;
-  width: 100%;
-}
 
 .hero-inner { flex: 1; min-width: 0; }
 
-.hero-tag {
-  display: inline-block;
-  background: var(--accent-tint);
-  color: var(--primary);
-  font-size: .72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  padding: .25rem .65rem;
-  border-radius: 20px;
-  margin-bottom: 1rem;
-}
-
-.hero-headline {
-  font-size: clamp(2rem, 5vw, 2.8rem);
-  font-weight: 800;
-  line-height: 1.2;
-  color: var(--text);
-  margin-bottom: 1rem;
-}
-
-.hero-sub {
-  font-size: 1rem;
-  color: var(--text-muted);
-  line-height: 1.7;
-  max-width: 480px;
-  margin-bottom: 1.75rem;
-}
-
-.hero-ctas {
-  display: flex;
-  gap: .75rem;
-  flex-wrap: wrap;
-}
 
 /* ── Hero ticket preview ─────────────────────────────────────────── */
 
-.hero-preview {
-  flex: 0 0 320px;
-  display: flex;
-  flex-direction: column;
-  gap: .6rem;
-}
-
-.preview-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: .85rem 1rem;
-  box-shadow: var(--shadow);
-  border-left: 3px solid var(--primary);
-}
-
-.preview-card-muted {
-  opacity: .55;
-  transform: scale(.97);
-  transform-origin: top center;
-}
-
-.preview-row {
-  display: flex;
-  align-items: center;
-  gap: .35rem;
-  margin-bottom: .35rem;
-}
-
-.preview-id {
-  font-size: .72rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  font-family: ui-monospace, monospace;
-}
-
-.preview-title {
-  font-size: .875rem;
-  font-weight: 500;
-  color: var(--text);
-  margin-bottom: .3rem;
-}
-
-.preview-meta {
-  font-size: .72rem;
-  color: var(--text-muted);
-}
 
 /* ── Shared section styles ───────────────────────────────────────── */
 
-.section-inner {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 0 1.5rem;
-}
-
-.section-tag {
-  display: inline-block;
-  background: var(--accent-tint);
-  color: var(--primary);
-  font-size: .72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  padding: .25rem .65rem;
-  border-radius: 20px;
-  margin-bottom: .75rem;
-}
-
-.section-title {
-  font-size: clamp(1.4rem, 3vw, 1.9rem);
-  font-weight: 700;
-  color: var(--text);
-  margin-bottom: .75rem;
-  line-height: 1.3;
-}
-
-.section-sub {
-  font-size: .95rem;
-  color: var(--text-muted);
-  line-height: 1.7;
-  max-width: 600px;
-}
 
 /* ── About section ───────────────────────────────────────────────── */
 
-.about-section {
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  padding: 3.5rem 0;
-}
 
 /* ── Features section ────────────────────────────────────────────── */
 
-.features-section {
-  padding: 3.5rem 0;
-  background: var(--bg);
-}
-
-.features-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1rem;
-  margin-top: 2rem;
-}
-
-.feature-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1.4rem;
-  box-shadow: var(--shadow);
-  transition: box-shadow .15s, transform .15s;
-}
-
-.feature-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-}
-
-.feature-icon  { font-size: 1.6rem; margin-bottom: .65rem; }
-.feature-title { font-size: .9rem; font-weight: 700; margin-bottom: .4rem; color: var(--text); }
-.feature-desc  { font-size: .82rem; color: var(--text-muted); line-height: 1.6; }
 
 /* ── CTA section ─────────────────────────────────────────────────── */
 
-.cta-section {
-  background: var(--primary);
-  padding: 3.5rem 0;
-}
-
-.cta-inner { text-align: center; }
-
-.cta-title {
-  font-size: clamp(1.4rem, 3vw, 1.9rem);
-  font-weight: 700;
-  color: #fff;
-  margin-bottom: .6rem;
-}
-
-.cta-sub {
-  font-size: .95rem;
-  color: rgba(255,255,255,.8);
-  margin-bottom: 1.5rem;
-}
 
 .cta-inner .hero-ctas { justify-content: center; }
 
 /* ── Extra button variants for landing ───────────────────────────── */
 
-.btn-lg { padding: .65rem 1.3rem; font-size: .95rem; }
-
-.btn-outline {
-  background: transparent;
-  color: var(--primary);
-  border: 1.5px solid var(--primary);
-}
-.btn-outline:hover { background: var(--accent-tint); }
-
-.btn-outline-white {
-  background: transparent;
-  color: #fff;
-  border: 1.5px solid rgba(255,255,255,.6);
-}
-.btn-outline-white:hover { background: rgba(255,255,255,.1); }
 
 /* ── Footer ──────────────────────────────────────────────────────── */
 
-.landing-footer {
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  padding: 1rem 0;
-  margin-top: auto;
-}
-
-.footer-copy { font-size: .78rem; color: var(--text-muted); }
 
 /* ── Auth brand link ─────────────────────────────────────────────── */
 
@@ -1187,21 +1059,7 @@ a.stat-card:hover {
 /* ── Landing mobile ──────────────────────────────────────────────── */
 
 @media (max-width: 820px) {
-  .hero {
-    flex-direction: column;
-    padding: 2.5rem 1.25rem 2rem;
-    gap: 2rem;
-  }
-
-  .hero-preview { flex: unset; width: 100%; max-width: 400px; align-self: center; }
-  .hero-sub     { max-width: 100%; }
-
   .features-grid { grid-template-columns: repeat(2, 1fr); }
-}
-
-@media (max-width: 520px) {
-  .features-grid        { grid-template-columns: 1fr; }
-  .landing-nav-links .btn-ghost { display: none; }
 }
 
 
@@ -1209,66 +1067,15 @@ a.stat-card:hover {
    LANDING PAGE
 ══════════════════════════════════════════════════════════════════ */
 
-.landing {
-  display: flex;
-  flex-direction: column;
-  min-height: calc(100vh - var(--navbar-h));
-}
 
 /* ── Hero ───────────────────────────────────────────────────────── */
 
-.hero {
-  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 60%, #3b82f6 100%);
-  color: #fff;
-  padding: 5rem 1.5rem 3rem;
-  text-align: center;
-}
 
 .hero-inner {
   max-width: 700px;
   margin: 0 auto;
 }
 
-.hero-tag {
-  display: inline-block;
-  background: rgba(255,255,255,.15);
-  border: 1px solid rgba(255,255,255,.25);
-  border-radius: 20px;
-  padding: .25rem .9rem;
-  font-size: .75rem;
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  margin-bottom: 1.25rem;
-}
-
-.hero-headline {
-  font-size: clamp(2rem, 5vw, 3rem);
-  font-weight: 800;
-  line-height: 1.15;
-  margin-bottom: 1.25rem;
-  letter-spacing: -.02em;
-}
-
-.hero-sub {
-  font-size: 1.05rem;
-  line-height: 1.65;
-  opacity: .88;
-  max-width: 560px;
-  margin: 0 auto 2rem;
-}
-
-.hero-cta {
-  display: flex;
-  gap: .75rem;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
-.btn-lg {
-  padding: .7rem 1.5rem;
-  font-size: 1rem;
-}
 
 .btn-outline {
   background: transparent;
@@ -1284,40 +1091,10 @@ a.stat-card:hover {
   align-items: center;
   transition: background .15s, border-color .15s;
 }
-.btn-outline:hover { background: rgba(255,255,255,.12); border-color: #fff; }
 .btn-outline.btn-lg { padding: .68rem 1.5rem; font-size: 1rem; }
 
 /* Stat strip */
-.hero-stats {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1.5rem;
-  margin-top: 3rem;
-  padding-top: 2rem;
-  border-top: 1px solid rgba(255,255,255,.2);
-  flex-wrap: wrap;
-}
 
-.hero-stat {
-  font-size: .85rem;
-  opacity: .85;
-  display: flex;
-  align-items: baseline;
-  gap: .4rem;
-}
-
-.hero-stat-num {
-  font-size: 1.5rem;
-  font-weight: 800;
-  opacity: 1;
-}
-
-.hero-stat-divider {
-  width: 1px;
-  height: 1.5rem;
-  background: rgba(255,255,255,.25);
-}
 
 /* ── Shared section styles ──────────────────────────────────────── */
 
@@ -1327,30 +1104,9 @@ a.stat-card:hover {
   padding: 0 1.5rem;
 }
 
-.section-tag {
-  font-size: .72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .1em;
-  color: var(--primary);
-  margin-bottom: .6rem;
-}
-
-.section-title {
-  font-size: clamp(1.4rem, 3vw, 1.9rem);
-  font-weight: 800;
-  letter-spacing: -.01em;
-  margin-bottom: 1rem;
-  line-height: 1.2;
-}
 
 /* ── About section ──────────────────────────────────────────────── */
 
-.about-section {
-  padding: 4.5rem 0;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
 
 .section-body {
   font-size: .975rem;
@@ -1364,89 +1120,20 @@ a.stat-card:hover {
 
 /* ── Features section ───────────────────────────────────────────── */
 
-.features-section {
-  padding: 4.5rem 0;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-
-.features-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1.25rem;
-  margin-top: 2.5rem;
-}
-
-.feature-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1.5rem;
-  transition: box-shadow .15s, transform .15s;
-}
-
-.feature-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-}
-
-.feature-icon  { font-size: 1.75rem; margin-bottom: .75rem; }
-.feature-title { font-size: .95rem; font-weight: 700; margin-bottom: .5rem; }
-.feature-desc  { font-size: .85rem; line-height: 1.65; color: var(--text-muted); }
 
 /* ── CTA section ────────────────────────────────────────────────── */
 
-.cta-section {
-  padding: 5rem 0;
-  background: #1e3a8a;
-  color: #fff;
-  flex: 1;
-}
 
 .cta-inner { text-align: center; }
 
-.cta-title {
-  font-size: clamp(1.5rem, 3vw, 2rem);
-  font-weight: 800;
-  margin-bottom: .75rem;
-}
-
-.cta-sub {
-  font-size: 1rem;
-  opacity: .82;
-  margin-bottom: 2rem;
-}
 
 /* Inside the CTA, outline button should still be white */
-.cta-section .btn-outline { color: #fff; }
 
 /* ── Footer ─────────────────────────────────────────────────────── */
 
-.landing-footer {
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  padding: 1.25rem 1.5rem;
-  text-align: center;
-  font-size: .8rem;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-  flex-wrap: wrap;
-}
-
-.footer-sep { opacity: .4; }
 
 /* ── Landing responsive ─────────────────────────────────────────── */
 
-@media (max-width: 768px) {
-  .hero { padding: 3.5rem 1.25rem 2rem; }
-
-  .features-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
 
 @media (max-width: 520px) {
   .features-grid {
@@ -1462,9 +1149,10 @@ a.stat-card:hover {
 ══════════════════════════════════════════════════════════════════ */
 
 .landing {
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  background: var(--bg);
 }
 
 /* ── Shared section layout ──────────────────────────────────────── */
@@ -1479,17 +1167,22 @@ a.stat-card:hover {
   padding: 0 1.5rem;
 }
 
+/* A section marker, not a banner. The pill and the tracked-out capitals
+   made every section announce itself at the same volume as its heading. */
 .section-label {
-  display: inline-block;
-  font-size: .7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .1em;
-  color: var(--primary);
-  background: var(--accent-tint);
-  padding: .2rem .65rem;
-  border-radius: 20px;
-  margin-bottom: .75rem;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  font-size: .78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-bottom: .9rem;
+}
+.section-label::before {
+  content: '';
+  width: 1.75rem; height: 1px;
+  background: var(--primary);
+  opacity: .7;
 }
 
 .section-title {
@@ -1509,26 +1202,22 @@ a.stat-card:hover {
 
 /* ── Hero ───────────────────────────────────────────────────────── */
 
-.hero {
-  background: linear-gradient(135deg, #1e40af 0%, #2563eb 50%, #3b82f6 100%);
-  color: white;
-  padding: 5rem 0 4rem;
-}
+/* .hero is declared once, in the design layer at the end of this file,
+   together with its two breakpoints. It used to be declared three times
+   here and overridden a fourth time there. */
 
 .hero-inner { text-align: center; }
 
 .hero-badge {
   display: inline-block;
-  background: rgba(255,255,255,.15);
-  border: 1px solid rgba(255,255,255,.25);
-  color: rgba(255,255,255,.9);
-  font-size: .72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .1em;
-  padding: .25rem .75rem;
-  border-radius: 20px;
-  margin-bottom: 1.25rem;
+  background: rgba(143,180,255,.08);
+  border: 1px solid rgba(143,180,255,.22);
+  color: var(--primary);
+  font-size: .78rem;
+  font-weight: 500;
+  padding: .3rem .85rem;
+  border-radius: var(--radius-pill);
+  margin-bottom: 1.5rem;
 }
 
 .hero-title {
@@ -1539,7 +1228,7 @@ a.stat-card:hover {
   color: white;
 }
 
-.hero-accent { color: #bfdbfe; }
+.hero-accent { color: inherit; }
 
 .hero-body {
   font-size: 1.05rem;
@@ -1586,11 +1275,18 @@ a.stat-card:hover {
   align-items: center;
   justify-content: center;
   gap: 1rem;
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 1px solid rgba(255,255,255,.2);
   flex-wrap: wrap;
 }
 
 .hero-stat {
   font-size: .82rem;
+  opacity: .85;
+  display: flex;
+  align-items: baseline;
+  gap: .4rem;
   color: rgba(255,255,255,.75);
 }
 
@@ -1608,9 +1304,10 @@ a.stat-card:hover {
 /* ── About ──────────────────────────────────────────────────────── */
 
 .about-section {
-  padding: 4rem 0;
   background: var(--surface);
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
+  padding: 4rem 0;
 }
 
 /* ── Features ───────────────────────────────────────────────────── */
@@ -1618,6 +1315,7 @@ a.stat-card:hover {
 .features-section {
   padding: 4.5rem 0;
   background: var(--bg);
+  border-bottom: 1px solid var(--border);
 }
 
 .features-grid {
@@ -1632,6 +1330,7 @@ a.stat-card:hover {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 1.4rem;
+  box-shadow: var(--shadow);
   transition: box-shadow .2s, transform .2s;
 }
 
@@ -1693,8 +1392,10 @@ a.stat-card:hover {
 /* ── CTA banner ─────────────────────────────────────────────────── */
 
 .cta-section {
-  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
   padding: 4rem 0;
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  color: #fff;
+  flex: 1;
   text-align: center;
 }
 
@@ -1715,7 +1416,17 @@ a.stat-card:hover {
 
 .landing-footer {
   background: var(--footer-bg);
+  border-top: 1px solid var(--border-subtle);
   padding: 1.25rem 0;
+  margin-top: auto;
+  text-align: center;
+  font-size: .8rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  flex-wrap: wrap;
 }
 
 .footer-inner {
@@ -2455,7 +2166,9 @@ body,
 [data-theme="dark"] input:focus,
 [data-theme="dark"] select:focus,
 [data-theme="dark"] textarea:focus {
-  box-shadow: 0 0 0 3px rgba(59,130,246,.25);
+  /* Was a hard-coded blue from the old palette; the token keeps the ring
+     in step with the accent in both themes. */
+  box-shadow: var(--focus-ring);
 }
 
 /* The modal scrim should be heavier so the dialog separates from the page */
@@ -2472,10 +2185,9 @@ body,
 [data-theme="dark"] .ticket-row.selected { background: var(--accent-tint); }
 
 /* Section labels use a light-blue chip that needs its own dark treatment */
-[data-theme="dark"] .section-label {
-  background: var(--accent-tint);
-  color: var(--primary-dark);
-}
+/* The dark-mode re-tint of .section-label lived here. Removed with the
+   pill it was tinting — the marker is a hairline and a word now, and both
+   themes get it from the one rule in the design layer. */
 
 /* Article suggestion panel title */
 [data-theme="dark"] .article-suggestions-title { color: var(--primary-dark); }
@@ -6083,4 +5795,682 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .navbar { padding: 0 .75rem; gap: .5rem; }
   .navbar-right { gap: .35rem; }
   .navbar-company { margin-right: .15rem; }
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   DESIGN LAYER
+   ══════════════════════════════════════════════════════════════════════
+
+   Last in the file deliberately. The landing styles above this point are
+   three stacked generations of the same page — .hero is declared at lines
+   ~1036, ~1309 and ~1601 — so anything written up there is settled by
+   source order rather than by intent. Rather than untangle that history
+   under a redesign, the system lives here where it unambiguously wins.
+   (Collapsing those three generations into one is worth doing on its own,
+   separately, where a mistake is visible.)
+
+   Four rules hold the whole thing together:
+
+     1. Colour means state. Navy, blue and grey are the entire vocabulary
+        of the chrome; red, amber and green appear only where something is
+        urgent, waiting or resolved. A decorative green would cost the
+        green that matters.
+     2. Depth is a hairline and a highlight, not a shadow. Grey smudges
+        under cards are what make dark interfaces look cheap.
+     3. Glow only where there is no data. The hero gets it. A ticket never
+        does — a glow behind a number is a number you can't read.
+     4. The status spine is the loudest thing on any screen listing work.
+   ══════════════════════════════════════════════════════════════════════ */
+
+
+/* ── The bar ──────────────────────────────────────────────────────────
+   Glass: the page slides under it and stays faintly visible, which keeps
+   the navy continuous instead of stacking two flat panels. */
+
+.navbar {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+/* Without backdrop-filter the bar would be see-through and unreadable. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .navbar { background: var(--bg); }
+}
+
+.navbar-title { font-family: var(--font-display); letter-spacing: -.02em; }
+
+.nav-link { border-radius: var(--radius-pill); }
+.nav-link.active { background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-tint-border); }
+
+.navbar-company {
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.navbar-role-badge {
+  border-radius: var(--radius-pill);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: .7rem;
+  padding: .12rem .5rem;
+}
+
+
+/* ── Surfaces ─────────────────────────────────────────────────────────
+   Every raised thing gets a hairline and a one-pixel highlight along its
+   top edge, which is how a real surface catches light. Radius follows
+   size: the bigger the panel, the softer the corner. */
+
+.stat-card,
+.chart-card,
+.auth-card,
+.ticket-row,
+.tl-row,
+.kb-card,
+.plan-card,
+.admin-card,
+.panel,
+.tour-card {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.auth-card,
+.tour-card,
+.plan-card { border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+
+.chart-card,
+.admin-card { border-radius: var(--radius); }
+
+
+/* ── Status: the spine ────────────────────────────────────────────────
+   A help desk's whole job is telling you what state a thing is in and how
+   long it has been there. So state is the one thing in this interface
+   allowed to be colourful, and it is always in the same place: a rail down
+   the left edge, same width, same position, on every surface that
+   represents a piece of work.
+
+   The colour is set once per row as --spine, so the row itself never has
+   to know which of the two list layouts it is in. */
+
+.ticket-row,
+.tl-row {
+  position: relative;
+  border-left: 0;
+  overflow: hidden;
+}
+
+.ticket-row::before,
+.tl-row::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--spine, transparent);
+  transition: width .15s, box-shadow .15s;
+}
+
+.ticket-row.prio-high,   .tl-row.prio-high   { --spine: var(--prio-high); }
+.ticket-row.prio-medium, .tl-row.prio-medium { --spine: var(--prio-med); }
+.ticket-row.prio-low,    .tl-row.prio-low    { --spine: var(--prio-low); }
+.ticket-row.selected                         { --spine: var(--primary); }
+
+/* Overdue is the only thing that gets to glow, because it is the only
+   thing that is actively going wrong. The row behind it stays neutral —
+   tinting the whole row amber made the text harder to read for a signal
+   the rail already carries. */
+.ticket-row.overdue,
+.tl-row.overdue {
+  --spine: var(--overdue);
+  background: var(--surface);
+}
+.ticket-row.overdue::before,
+.tl-row.overdue::before {
+  width: 4px;
+  box-shadow: 0 0 14px 0 var(--overdue);
+}
+
+.ticket-row:hover::before,
+.tl-row:hover::before { width: 5px; }
+
+
+/* ── Status: badges ───────────────────────────────────────────────────
+   A dot and a word, not a shouted abbreviation. At the size these run,
+   tracked-out capitals are harder to read than sentence case, and the dot
+   carries the colour so the text can stay high-contrast. */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .16rem .6rem .16rem .5rem;
+  border-radius: var(--radius-pill);
+  font-size: .72rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  border: 1px solid transparent;
+}
+
+.badge::before {
+  content: '';
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.badge-prio-high   { border-color: color-mix(in srgb, var(--prio-high) 35%, transparent); }
+.badge-prio-medium { border-color: color-mix(in srgb, var(--prio-med) 35%, transparent); }
+.badge-prio-low    { border-color: color-mix(in srgb, var(--prio-low) 35%, transparent); }
+
+.badge-status-open        { border-color: var(--accent-tint-border); }
+.badge-status-in-progress { border-color: color-mix(in srgb, var(--prio-med) 35%, transparent); }
+.badge-status-closed      { border-color: var(--border); }
+
+.plan-pill { border-radius: var(--radius-pill); }
+
+/* Ticket references are machine-issued, so they are set in the mono face —
+   the one place in the interface where that is about meaning rather than
+   about looking technical. */
+.detail-id,
+.tl-row-ref,
+.ticket-ref { font-family: var(--mono); letter-spacing: -.01em; }
+
+
+/* ── Figures ──────────────────────────────────────────────────────────
+   The dashboard tiles were six identical rounded boxes with a coloured
+   line on top. The figure is the content; it gets the display face and
+   room to be large, and the tile around it gets quieter so it can. */
+
+.stat-card {
+  border-top-width: 1px;
+  border-radius: var(--radius);
+  padding: 1.15rem 1.1rem;
+  position: relative;
+}
+
+.stat-value {
+  font-family: var(--font-display);
+  font-size: 2.4rem;
+  font-weight: 600;
+  letter-spacing: -.04em;
+}
+
+a.stat-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  transform: none;
+}
+
+
+/* ── Hero ─────────────────────────────────────────────────────────────
+   The solid blue slab is gone. The page's own navy runs edge to edge and
+   the light comes from behind the headline, so the headline is the thing
+   you see rather than the box it sits in.
+
+   Three overlapping radial washes rather than one: a single centred
+   gradient reads as a vignette, three at different sizes and offsets read
+   as light with a source. */
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3rem;
+  width: 100%;
+  /* Generation one capped this at 1100px, which clipped the glow into a
+     panel sitting on the page rather than light behind it. */
+  max-width: none;
+  margin: 0 auto;
+  text-align: center;
+  background: var(--bg);
+  color: var(--text);
+  padding: 6.5rem 0 4.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Both breakpoints live with the rule they modify. The old 820px block
+   also set a padding, which never took effect — it sat earlier in the file
+   than the base padding above, so the base won at every width. */
+@media (max-width: 820px) {
+  .hero { flex-direction: column; gap: 2rem; }
+}
+
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: -40% -5% auto -5%;
+  height: 150%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(52% 48% at 50% 22%, var(--glow-1), transparent 72%),
+    radial-gradient(38% 36% at 20% 40%, var(--glow-2), transparent 72%),
+    radial-gradient(34% 34% at 82% 28%, var(--glow-3), transparent 72%);
+}
+
+/* A horizon: the hairline that the glow sits on. */
+.hero::after {
+  content: '';
+  position: absolute;
+  left: 50%; bottom: 0;
+  width: min(900px, 86%);
+  height: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  opacity: .35;
+  z-index: -1;
+}
+
+.hero-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 6.2vw, 4.1rem);
+  font-weight: 600;
+  letter-spacing: -.045em;
+  line-height: 1.04;
+  color: var(--text);
+  margin-bottom: 1.35rem;
+}
+
+.hero-body {
+  font-size: 1.05rem;
+  color: var(--text-muted);
+  max-width: 44ch;
+  margin: 0 auto 2.25rem;
+  line-height: 1.65;
+}
+
+.hero-ctas { margin-bottom: 3rem; }
+
+.hero .btn-lg,
+.btn-lg {
+  padding: .72rem 1.6rem;
+  font-size: .95rem;
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+}
+
+.hero .btn-primary { box-shadow: var(--glow-action); }
+.hero .btn-primary:hover { box-shadow: 0 10px 34px -8px rgba(37,99,235,.75); }
+
+/* The outline button was white-on-blue; on navy it becomes a hairline. */
+.btn-outline,
+.btn-outline-white {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.btn-outline:hover,
+.btn-outline-white:hover {
+  background: var(--surface-2);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+/* The stats strip read as four facts joined by dividers. Hairline cells
+   make it a row of measures instead, which is what it is. */
+.hero-stats {
+  gap: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1.5rem;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.hero-stat {
+  flex: 1 1 0;
+  min-width: 7rem;
+  font-size: .82rem;
+  color: var(--text-muted);
+  padding: 0 1rem;
+}
+
+.hero-stat span {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -.03em;
+  color: var(--text);
+  margin-bottom: .15rem;
+}
+
+.hero-stat-divider { display: none; }
+
+
+/* ── Landing sections ─────────────────────────────────────────────── */
+
+.section-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 3.2vw, 2.1rem);
+  font-weight: 600;
+  letter-spacing: -.03em;
+  line-height: 1.15;
+}
+
+.section-body { max-width: 62ch; }
+
+.about-section,
+.features-section { border-bottom: 1px solid var(--border-subtle); }
+
+
+/* ── Page furniture ───────────────────────────────────────────────── */
+
+.page-title,
+.home-title,
+.tickets-title,
+.auth-title {
+  font-family: var(--font-display);
+  letter-spacing: -.025em;
+}
+
+.auth-card { border-radius: var(--radius-lg); }
+
+/* Scrollbars, so a dark page doesn't get a bright grey gutter down it. */
+* {
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-pill);
+}
+*::-webkit-scrollbar-thumb:hover { background-color: var(--text-faint); background-clip: content-box; }
+
+::selection { background: var(--accent-tint); color: var(--text); }
+
+/* One visible focus treatment everywhere, since the pill buttons removed
+   the default outline's usual home. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-row::before,
+  .tl-row::before { transition: none; }
+}
+
+
+/* ── Labels ───────────────────────────────────────────────────────────
+   One pass over every small label in the application.
+
+   Tracked-out capitals above a figure, a column or a section is the house
+   style of every dashboard template, and the interface was using it in
+   twenty-odd places — on the dashboard alone, "BY STATUS", "BY PRIORITY",
+   "RECENT TICKETS" and six column heads were all shouting at the same
+   volume as the data underneath them. A label is supporting information.
+   Sentence case, no tracking, and the hierarchy comes from size and
+   colour instead, which is what they are for. */
+
+.chart-title,
+.recent-table th,
+.users-table th,
+.users-table td::before,
+.ticket-list-header,
+.admin-count-label,
+.demo-panel-title,
+.whats-next-title,
+.issued-label,
+.comment-role,
+.history-section h3,
+.ann-section,
+.review-section,
+.archive-field > span,
+.archive-item-facts dt,
+.user-create .form-group > span,
+.tl-field > span,
+.hero-tag {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Section titles inside cards read as headings now, so they need the size
+   that goes with that rather than being capitals pretending to be one. */
+.chart-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  color: var(--text);
+}
+
+.recent-table th,
+.users-table th {
+  font-size: .76rem;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+
+/* The pill background came off the section marker but the flex display
+   stretched it edge to edge, so what was a chip became a bar. */
+.section-label {
+  display: inline-flex;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+/* .hero-stat is a flex row further up, which blockifies the figure
+   without putting it on its own line. */
+.hero-stat {
+  display: block;
+  text-align: center;
+}
+
+
+/* ── Figure tones ─────────────────────────────────────────────────────
+   What a dashboard figure is allowed to be coloured.
+
+   The tiles used to carry six colours and a matching coloured top border:
+   blue, blue, amber, grey, violet and red/green. Six colours is no signal
+   at all — the eye has nothing to land on. Three remain, and each one
+   answers a question somebody actually has: what is waiting (blue), what
+   is being worked (amber), and what is late (red, or green when the
+   answer is none). Counts that are merely counts are set in plain text. */
+
+.stat-card.tone-neutral  .stat-value { color: var(--text); }
+.stat-card.tone-open     .stat-value { color: var(--primary); }
+.stat-card.tone-progress .stat-value { color: var(--prio-med); }
+.stat-card.tone-overdue  .stat-value { color: var(--overdue); }
+.stat-card.tone-clear    .stat-value { color: var(--prio-low); }
+
+/* The border reads as a second, weaker copy of the signal the figure is
+   already giving. One hairline, same on every tile. */
+.stat-card { border-top-color: var(--border); }
+
+/* Overdue is the one tile worth finding from across a room. */
+.stat-card.tone-overdue {
+  border-color: color-mix(in srgb, var(--overdue) 45%, var(--border));
+  background: color-mix(in srgb, var(--overdue) 7%, var(--surface));
+}
+
+/* The archive tile goes somewhere, so it should look pressable without
+   needing a colour of its own. */
+a.stat-card .stat-note { color: var(--primary); }
+
+
+/* ── Announcement banner ──────────────────────────────────────────────
+   Was a filled blue slab at the top of the dashboard, which made the
+   first thing on the page the loudest thing on the page whatever it said.
+   It keeps its spine and its level colour; the fill goes. */
+
+.ann-banner {
+  /* A trace of the level colour instead of a wash of it. The shorthand
+     would reset the left edge, so only the three other sides are named —
+     the accent spine stays exactly as it was. */
+  background: color-mix(in srgb, var(--ann-accent) 6%, var(--surface));
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Critical still gets to shout. It is the one level that means drop what
+   you are doing. */
+.ann-banner.ann-critical {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+}
+
+
+/* ── Sign-in and registration ─────────────────────────────────────────
+   These are the first screens anyone sees, and a card floating in an
+   empty navy field is not a first impression. They get the hero's light,
+   turned well down — enough to give the card somewhere to sit, not so
+   much that it competes with the form. */
+
+.auth-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.auth-page::before {
+  content: '';
+  position: absolute;
+  inset: -20% -10% auto -10%;
+  height: 90%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(44% 46% at 50% 18%, var(--glow-1), transparent 70%),
+    radial-gradient(34% 34% at 24% 32%, var(--glow-2), transparent 72%),
+    radial-gradient(30% 32% at 78% 24%, var(--glow-3), transparent 72%);
+  opacity: .75;
+}
+
+.auth-card {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  padding: 2.25rem 2.25rem 2rem;
+}
+
+.auth-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  letter-spacing: -.03em;
+  color: var(--text);
+}
+
+.auth-subtitle {
+  font-size: .95rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.auth-form .btn-primary { box-shadow: var(--glow-action); }
+
+
+/* ── Plans ────────────────────────────────────────────────────────────
+   Three cards side by side is the one place in this application where a
+   gradient border earns its keep: the recommended plan has to be
+   distinguishable at a glance, and it is a choice rather than a state, so
+   the state colours are not available to mark it. */
+
+.plan-card { background: var(--surface); }
+
+.plan-card-featured {
+  position: relative;
+  border-color: transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(145deg, var(--primary), color-mix(in srgb, var(--primary) 30%, transparent) 60%)
+      border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-md), 0 0 40px -18px var(--glow-1);
+}
+
+.plan-price {
+  font-family: var(--font-display);
+  letter-spacing: -.035em;
+}
+
+
+/* ── Contrast corrections ─────────────────────────────────────────────
+   Found by auditing computed colours on the rendered pages rather than by
+   looking at them: all three read as "fine" in a screenshot.
+
+   The filled chips below are painted in --primary, which is a LIGHT blue
+   on the dark theme and a deep one on light. Their text was hard-coded
+   white, so on dark they were white on pale blue at 2.07:1. --on-primary
+   is the token that already knows which way round this goes. */
+
+.ann-badge,
+.plan-ribbon { color: var(--on-primary); }
+
+/* 12px at --text-faint came out at 3.76:1. Column heads are small and
+   people read them; muted is as quiet as they can safely go. */
+.recent-table th,
+.users-table th { color: var(--text-muted); }
+
+/* The closing band was a hard-coded gradient from the previous palette —
+   #1e3a8a to #1d4ed8 — which is why it sat slightly apart from everything
+   around it. Same shape, drawn from the tokens, so it follows the theme. */
+.cta-section {
+  background:
+    radial-gradient(70% 120% at 50% 0%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%),
+    var(--bg-elevated);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cta-title {
+  font-family: var(--font-display);
+  letter-spacing: -.03em;
+  color: var(--text);
+}
+.cta-sub { color: var(--text-muted); }
+.cta-section .btn-outline { color: var(--text); }
+
+
+/* Four measures across don't fit a phone: they wrapped three-and-one,
+   which reads as a mistake. Two-by-two is a shape. */
+@media (max-width: 560px) {
+  .hero-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.4rem 0;
+  }
+  .hero-stat { min-width: 0; padding: 0 .5rem; }
+  .hero { padding: 4rem 0 3rem; }
+}
+
+
+/* ── Navbar: separating the account from the controls ─────────────────
+   Once everything in the bar became a pill, "＋ Get help", the name, the
+   company and Sign Out ran together as one undifferentiated row. A single
+   hairline marks where the page's controls end and the account begins.
+
+   It is a flex item rather than a border so the bar's own gap spaces it,
+   and it goes at the narrowest widths where the room matters more than
+   the distinction — by then the name and the role badge are hidden
+   anyway, so there is far less to separate. */
+
+.navbar-user::before {
+  content: '';
+  width: 1px;
+  height: 1.25rem;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .navbar-user::before { display: none; }
 }
