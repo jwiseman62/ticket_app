@@ -4,6 +4,7 @@ import { ThemeProvider } from './context/ThemeContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
 import { ConfirmProvider } from './context/ConfirmContext.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
+import ScrollToTop  from './components/ScrollToTop.jsx'
 import Navbar    from './components/Navbar.jsx'
 import ChatWidget from './components/ChatWidget.jsx'
 import TermsGate  from './components/TermsGate.jsx'
@@ -151,6 +152,7 @@ export default function App() {
         <ConfirmProvider>
           <AuthProvider>
             <BrowserRouter>
+              <ScrollToTop />
               <ErrorBoundary>
                 <Session />
               </ErrorBoundary>
