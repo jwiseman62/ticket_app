@@ -1,0 +1,104 @@
+/* ══════════════════════════════════════════════════════════════════════
+   SPLIT QUEUE — list left, ticket right
+   ══════════════════════════════════════════════════════════════════════
+
+   Only applies at the width Queue.jsx has already decided to split at, so
+   everything here is inside one media query. Below it, nothing in this
+   file matches and the queue is exactly the page it was.
+
+   The whole point is to stop wasting a desktop. A help desk is a tool
+   people keep open all day on a large screen, and until now a 1920px
+   monitor showed a 1100px column of tickets with 400px of navy either
+   side of it — you clicked a ticket, lost the queue, read it, went back,
+   and looked for your place again.
+   ══════════════════════════════════════════════════════════════════════ */
+
+@media (min-width: 1100px) {
+
+  .queue-split {
+    display: grid;
+    /* The list has a floor so it cannot be squeezed into uselessness, and
+       a ceiling so the ticket — the thing being read — gets the better
+       half on a wide screen. */
+    grid-template-columns: minmax(23rem, 34%) minmax(0, 1fr);
+    gap: clamp(1rem, 1.2vw, 1.75rem);
+    align-items: start;
+    max-width: 1800px;
+    margin: 0 auto;
+    padding: 0 var(--gutter, 1.5rem);
+    width: 100%;
+  }
+
+  /* Both halves came from pages that centred themselves and capped their
+     own width. Inside a column, that cap is the column. */
+  .queue-split .tickets-page,
+  .queue-split .detail-page {
+    max-width: none;
+    margin: 0;
+    padding-left: 0;
+    padding-right: 0;
+    width: 100%;
+  }
+
+  /* Each side scrolls on its own, so reading a long ticket never scrolls
+     the queue away, and a hundred tickets never push the ticket you are
+     reading off the bottom of the page.
+
+     The sticky offset is the navbar's own height, so the top of each
+     column sits just under the bar rather than behind it. */
+  .queue-list,
+  .queue-detail {
+    position: sticky;
+    top: calc(var(--navbar-h, 52px) + 0.75rem);
+    max-height: calc(100vh - var(--navbar-h, 52px) - 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;   /* don't hand the scroll to the page */
+  }
+
+  /* The queue is a container (see styles.fluid.css), so the rows in it
+     already know they are in a narrow column and have stacked their
+     actions without anything here having to say so. That is the whole
+     reason the rows were given a container query rather than a media
+     query: this layout needed no new breakpoints. */
+
+  .queue-detail {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+    padding: clamp(1rem, 1.4vw, 1.75rem);
+  }
+
+  .queue-detail-empty {
+    display: grid;
+    place-items: center;
+    min-height: 24rem;
+    text-align: center;
+  }
+
+  /* "Back to tickets" is a link to something already on screen. */
+  .queue-split .detail-back { display: none; }
+
+  /* The list keeps its own heading; the pane does not need a second one
+     competing with the ticket title. */
+  .queue-split .detail-page > .detail-header { padding-top: 0; }
+}
+
+/* Very wide: give the extra room to the ticket, not to the list. A queue
+   row gains nothing from being 40rem across. */
+@media (min-width: 1700px) {
+  .queue-split { grid-template-columns: minmax(23rem, 28%) minmax(0, 1fr); }
+}
+
+/* The row being read, marked in the list.
+ *
+ * Outside the split this never matches: Dashboard only sets .is-open when
+ * the URL carries a ticket id, and at narrow widths the list is not on
+ * screen at the same time as the ticket anyway. */
+@media (min-width: 1100px) {
+  .tl-row.is-open {
+    border-color: var(--primary);
+    background: var(--accent-tint);
+  }
+  .tl-row.is-open::before { width: 5px; }
+}

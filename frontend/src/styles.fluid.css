@@ -1,0 +1,152 @@
+/* ══════════════════════════════════════════════════════════════════════
+   FLUID LAYER — no awkward in-between widths
+   ══════════════════════════════════════════════════════════════════════
+
+   Loaded after styles.css. Everything here is additive: delete the import
+   in main.jsx and the application returns exactly to how it was.
+
+   The problem this solves is specific. A breakpoint layout is correct at
+   the widths you tested and arbitrary everywhere else — at 900px you get
+   the phone layout's type at the desktop layout's width, because 900 fell
+   on the wrong side of a number somebody picked. Three changes fix that:
+
+     1. Type and spacing scale continuously with the viewport instead of
+        stepping at fixed widths.
+     2. Grids that were pinned to a column count fill their row instead,
+        so they reflow at whatever width they happen to have.
+     3. Ticket rows read their CONTAINER rather than the window, which is
+        what lets the same row sit in a full-width queue and in a narrow
+        master-detail column without either one needing to know.
+
+   Container queries, auto-fit grids and clamp() are all supported in
+   every browser that supports the backdrop-filter this design already
+   relies on, so this adds no new baseline.
+   ══════════════════════════════════════════════════════════════════════ */
+
+
+/* ── Fluid type ───────────────────────────────────────────────────────
+   One continuous ramp rather than a jump at a breakpoint.
+
+   The body goes 14px → 15px between roughly 390px and 1400px. Deliberately
+   a single pixel: nearly every size in styles.css is in rem, so this is a
+   ~7% scale of the entire interface, and more than that would start
+   breaking layouts that were tuned at 14. On a 15" laptop it is the
+   difference between squinting and not.
+
+   The ramps below are written as `rem + vw` so they keep scaling when
+   someone changes their browser's default font size, which a pure vw
+   value would ignore. */
+
+:root {
+  --fluid-base:  clamp(0.875rem, 0.84rem  + 0.12vw, 0.9375rem);
+  --fluid-sm:    clamp(0.78rem,  0.755rem + 0.08vw, 0.82rem);
+  --fluid-lg:    clamp(1rem,     0.95rem  + 0.22vw, 1.15rem);
+  --fluid-xl:    clamp(1.2rem,   1.08rem  + 0.5vw,  1.5rem);
+  --fluid-2xl:   clamp(1.5rem,   1.25rem  + 1.1vw,  2.2rem);
+
+  /* Page gutters and rhythm. The fixed 1.5rem gutter is cramped on a
+     desktop and generous on a phone; this is the reverse of what you
+     want. */
+  --gutter:      clamp(1rem, 0.7rem + 1.4vw, 2rem);
+  --stack:       clamp(1rem, 0.85rem + 0.7vw, 1.6rem);
+}
+
+body { font-size: var(--fluid-base); }
+
+/* Page wrappers: fluid gutters, and a max-width that is a ceiling rather
+   than a fixed value, so the page never has a gutter wider than it needs. */
+.home-page,
+.admin-page,
+.kb-page,
+.tickets-page,
+.archive-page,
+.ann-page,
+.profile-page {
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+  padding-top: var(--stack);
+}
+
+.page-title,
+.tickets-title,
+.home-title { font-size: var(--fluid-2xl); }
+
+.section-title { font-size: var(--fluid-2xl); }
+.chart-title   { font-size: var(--fluid-lg); }
+
+
+/* ── Grids that fill their row ────────────────────────────────────────
+   Each of these was pinned to a column count, which means it is right at
+   one width. auto-fit with a sensible minimum lets the browser decide,
+   so they reflow continuously — three across, then two, then one, at
+   whatever widths the content actually needs rather than at 820px
+   because 820 was the number in the file.
+
+   .stat-cards already did this, which is why the dashboard tiles were
+   the one grid that never looked wrong. */
+
+.charts-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+}
+
+.features-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+
+.plan-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+}
+
+/* min() guards the one-column case: without it a minmax floor wider than
+   the screen forces a horizontal scrollbar on a phone, which is exactly
+   the bug class we spent an afternoon on. */
+
+
+/* ── Ticket rows read their container ─────────────────────────────────
+   The one place a container query earns its keep.
+
+   A ticket row asks "how much room do I have?", and until now the only
+   available answer was how wide the WINDOW is. Those are the same number
+   today and will stop being the same number the moment the queue sits in
+   a column beside a detail pane. Declaring the list a container means the
+   row adapts to the column it is in, and the master-detail layout needs
+   no new breakpoints when it arrives. */
+
+.tl-list,
+.ticket-list,
+.archive-list {
+  container-type: inline-size;
+  container-name: queue;
+}
+
+/* Narrow column: the actions stop competing with the title for the same
+   line and go underneath, full width, where they are easier to hit. */
+@container queue (max-width: 34rem) {
+  .tl-row {
+    align-items: stretch;
+    gap: .55rem;
+  }
+  .tl-row-main { flex: 1 1 100%; }
+  .tl-row-actions {
+    display: flex;
+    width: 100%;
+    gap: .4rem;
+  }
+  .tl-row-actions .btn { flex: 1; }
+}
+
+/* Very narrow — a master-detail column on a small laptop. Drop the
+   secondary meta rather than wrapping it onto three lines. */
+@container queue (max-width: 22rem) {
+  .tl-row-meta .tl-field:nth-child(n + 3) { display: none; }
+}
+
+
+/* ── Reduced data, not reduced size ───────────────────────────────────
+   Wide screens get more room, not bigger text. Above 1600px the extra
+   width goes to the content column rather than to the gutters. */
+
+@media (min-width: 1600px) {
+  .home-page   { max-width: 1280px; }
+  .tickets-page { max-width: 1280px; }
+}

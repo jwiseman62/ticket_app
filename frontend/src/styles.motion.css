@@ -1,0 +1,308 @@
+/* ══════════════════════════════════════════════════════════════════════
+   MOTION LAYER
+   ══════════════════════════════════════════════════════════════════════
+
+   Loaded after styles.css and styles.fluid.css. Additive: remove the
+   import in main.jsx and every animation here disappears without taking
+   any layout with it. That is deliberate — nothing in this file is load
+   bearing, and no element depends on an animation having run in order to
+   be visible or usable. A reveal that fails leaves the content on screen,
+   not invisible.
+
+   Three rules kept this from becoming decoration:
+
+     1. Motion follows a cause. Things animate when they appear, open,
+        change state or get pressed. Nothing animates because a timer
+        went off.
+     2. Transform and opacity only. Both are composited, so none of this
+        causes layout or paint work, and a slow machine drops frames
+        rather than janking the page.
+     3. Everything is off under prefers-reduced-motion, and I mean off —
+        not "shortened". That switch is at the bottom of this file.
+   ══════════════════════════════════════════════════════════════════════ */
+
+
+/* ── Timing ───────────────────────────────────────────────────────────
+   Two durations and two curves for the whole application. More than that
+   and the interface stops feeling like one thing.
+
+   The exit curve is sharper than the entrance: something leaving should
+   get out of the way, something arriving can take its time. */
+
+:root {
+  --t-fast:  140ms;
+  --t-base:  260ms;
+  --t-slow:  520ms;
+  --ease-out:  cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in:   cubic-bezier(0.55, 0, 1, 0.45);
+  --lift:      translateY(-2px);
+}
+
+
+/* ── Route transitions ────────────────────────────────────────────────
+   The new page fades up a few pixels. Small on purpose: a page that
+   slides in from the side reads as a phone app, and this is a desk tool
+   people use for eight hours.
+
+   RouteEffects sets data-route-state on .page-content. */
+
+.page-content { will-change: auto; }
+
+.page-content[data-route-state='entering'] > * {
+  animation: route-in var(--t-base) var(--ease-out) both;
+}
+
+@keyframes route-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+
+/* ── Reveal on scroll ─────────────────────────────────────────────────
+   Applied by RouteEffects to the selectors listed in utils/reveal.js.
+
+   The starting state is set by script, never by this stylesheet. If the
+   JavaScript fails or IntersectionObserver is missing, nothing ever gets
+   .reveal and the page renders normally — content is not hidden waiting
+   for a class that may never arrive. */
+
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity   var(--t-slow) var(--ease-out),
+    transform var(--t-slow) var(--ease-out);
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Stagger within a group. --i is set by the observer, capped there so a
+   long list never ends up with a two-second tail. */
+.reveal { transition-delay: calc(var(--i, 0) * 70ms); }
+
+
+/* ── Cards ────────────────────────────────────────────────────────────
+   A lift on hover, but only where the card actually goes somewhere.
+   A card that rises under the cursor and then does nothing when clicked
+   is a promise the interface does not keep — so this is scoped to links
+   and to rows that open something.
+
+   hover: hover excludes touch, where :hover sticks after a tap and the
+   card stays lifted until you touch something else. */
+
+@media (hover: hover) and (pointer: fine) {
+  a.stat-card,
+  .kb-article,
+  .plan-card,
+  .feature-card,
+  .ann-card {
+    transition:
+      transform    var(--t-fast) var(--ease-out),
+      border-color var(--t-fast) var(--ease-out),
+      box-shadow   var(--t-fast) var(--ease-out);
+  }
+
+  a.stat-card:hover,
+  .kb-article:hover,
+  .feature-card:hover,
+  .ann-card:hover {
+    transform: var(--lift);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+
+  /* The featured plan is already raised; lifting it further just makes
+     the row look crooked. It gets its glow instead. */
+  .plan-card:hover { transform: var(--lift); box-shadow: var(--shadow-md); }
+  .plan-card-featured:hover {
+    transform: var(--lift);
+    box-shadow: var(--shadow-md), 0 0 48px -16px var(--glow-1);
+  }
+}
+
+/* Press. Every pressable thing gives slightly, including on touch, where
+   it is the only feedback available before the next screen arrives. */
+.btn:active:not(:disabled),
+a.stat-card:active,
+.tl-row:active,
+.ticket-row:active { transform: scale(0.985); }
+
+.btn { transition: background var(--t-fast), box-shadow var(--t-base), transform 90ms var(--ease-out), border-color var(--t-fast); }
+
+
+/* ── The queue ────────────────────────────────────────────────────────
+   The spine is the one thing on these screens allowed to be loud, so it
+   is also the one thing that moves when you point at a row. */
+
+.tl-row,
+.ticket-row {
+  transition:
+    transform    var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    box-shadow   var(--t-fast) var(--ease-out),
+    background   var(--t-fast) linear;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tl-row:hover,
+  .ticket-row:hover { transform: var(--lift); }
+}
+
+/* A row that has just been claimed, started or closed flashes its spine
+   once, so the change is visible without a toast having to say it.
+   RouteEffects does not set this — add class="just-changed" where you
+   update a ticket if you want it. */
+.tl-row.just-changed::before,
+.ticket-row.just-changed::before {
+  animation: spine-pulse 900ms var(--ease-out) 1;
+}
+
+@keyframes spine-pulse {
+  0%   { width: 3px; box-shadow: none; }
+  25%  { width: 6px; box-shadow: 0 0 18px 0 var(--spine, transparent); }
+  100% { width: 3px; box-shadow: none; }
+}
+
+
+/* ── Things that open ─────────────────────────────────────────────────
+   Opening is a cause, so these animate; and because they animate from a
+   corner the motion says where the thing came from. */
+
+.chat-panel,
+.chat-window {
+  animation: pop-up var(--t-base) var(--ease-out) both;
+  transform-origin: bottom right;
+}
+
+@keyframes pop-up {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+.toast {
+  animation: toast-in var(--t-base) var(--ease-out) both;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+.modal-card,
+.confirm-card {
+  animation: modal-in var(--t-base) var(--ease-out) both;
+}
+
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+.modal-overlay,
+.confirm-overlay {
+  animation: fade-in var(--t-fast) linear both;
+}
+
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+
+/* The hamburger menu drops from under the bar it belongs to. */
+.navbar-links.open {
+  animation: menu-drop var(--t-fast) var(--ease-out) both;
+  transform-origin: top center;
+}
+
+@keyframes menu-drop {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+
+/* ── Loading ──────────────────────────────────────────────────────────
+   The skeletons already exist and are already used on the dashboard, the
+   queue and the archive. This only gives the shimmer a consistent speed
+   and makes it travel in reading order. */
+
+.skeleton-line {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-3) 50%,
+    var(--surface-2) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: var(--radius-xs);
+}
+
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to   { background-position: -200% 0; }
+}
+
+
+/* ── Counting ─────────────────────────────────────────────────────────
+   The dashboard figures count up on first paint. Tabular numerals stop
+   the width jittering as the digits change, which is the thing that makes
+   most count-up animations look cheap. */
+
+.stat-value,
+.count-up {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+
+/* ── Focus ────────────────────────────────────────────────────────────
+   Keyboard focus should arrive, not appear. */
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  transition: outline-offset var(--t-fast) var(--ease-out);
+  outline-offset: 3px;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   OFF
+   ══════════════════════════════════════════════════════════════════════
+   Not "faster" — off. Someone who has asked their operating system to
+   stop animations has usually done so because motion makes them ill, and
+   a 100ms version of the thing that makes them ill is still the thing.
+
+   Durations go to 0.01ms rather than 0 so that animationend and
+   transitionend still fire; code that waits for them keeps working.
+
+   The reveal rule is the important one: without it, content stuck at
+   opacity 0 would never be told to come back. */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .reveal,
+  .reveal.is-visible {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .btn:active:not(:disabled),
+  a.stat-card:active,
+  .tl-row:active,
+  .ticket-row:active,
+  .tl-row:hover,
+  .ticket-row:hover,
+  a.stat-card:hover,
+  .kb-article:hover,
+  .plan-card:hover,
+  .feature-card:hover,
+  .ann-card:hover { transform: none !important; }
+
+  .skeleton-line { animation: none !important; background: var(--surface-2); }
+}
