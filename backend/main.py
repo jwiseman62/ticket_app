@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import (
-    Depends, FastAPI, File, Form, Header, HTTPException, Query, Request,
+    Body, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request,
     Response, UploadFile, status,
 )
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,6 +45,7 @@ from models import (
     ResendCodeRequest, VerifyRequest,
     UserCreate, UserDB, UserEmailUpdate, UserOut, UserPasswordReset, UserRoleUpdate,
     UserLevelUpdate, UserPlanUpdate, PlanOut, VALID_PLANS,
+    SalesEnquiryDB, SalesEnquiryCreate, SalesEnquiryOut,
     OrganizationDB,
 )
 from seed_articles import SEED_ARTICLES
@@ -2546,3 +2547,164 @@ def set_user_level(user_id: int, body: UserLevelUpdate,
     user.tech_level = body.tech_level
     db.commit(); db.refresh(user)
     return user
+
+
+# ══════════════════════ Enterprise enquiries ══════════════════════ #
+#
+# The public pricing page's Enterprise plan sends people here instead of to
+# an external profile link.
+#
+# Two things make this endpoint unlike every other one in this file.
+#
+# It is PUBLIC — no token, no company, nobody signed in — because a
+# prospective customer by definition has no account yet. That makes it the
+# only unauthenticated write in the application, so it carries its own
+# rate limit and its own honeypot.
+#
+# And the table it writes to is NOT tenant scoped, so the session filter in
+# database.py will not quietly protect the read endpoint the way it protects
+# everything else. The access check below is the only thing standing in front
+# of this data; see the note on SalesEnquiryDB.
+
+# Submissions per client address. In memory on purpose: the whole point of
+# not storing an IP is not storing an IP, and this forgets on restart.
+_enquiry_attempts: dict = {}
+MAX_ENQUIRIES_PER_WINDOW = 3
+ENQUIRY_WINDOW_MINUTES = 60
+
+
+def _client_key(request: Request) -> str:
+    """Best-effort client identity for rate limiting only.
+
+    Render sits behind a proxy, so the socket address is the proxy's. The
+    first entry of X-Forwarded-For is the client as the edge saw it. It is
+    spoofable, which is acceptable here: this throttles casual abuse, it is
+    not an authentication boundary, and nothing is stored.
+    """
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
+def _is_platform_admin(user: UserDB) -> bool:
+    """Whether this account may read enquiries.
+
+    An enquiry belongs to whoever runs Tech Help, not to any customer. There
+    is no vendor organisation in this demonstration, so the founding
+    organisation stands in for one — otherwise every customer's admin would
+    be reading the same prospect list, which is not a leak of any customer's
+    data but is plainly wrong.
+    """
+    return user.role == "Both" and int(user.org_id or 0) == 1
+
+
+@app.post("/sales-enquiries", status_code=201)
+def create_sales_enquiry(
+    body: SalesEnquiryCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Receive an Enterprise enquiry. Public."""
+    # Honeypot. A bot fills in every field it can find; a person never sees
+    # this one. Answer 201 anyway — telling a bot it was caught only tells
+    # whoever wrote it which field to skip next time.
+    if (body.website or "").strip():
+        return {"ok": True}
+
+    now = utc_now()
+    key = _client_key(request)
+    recent = [
+        t for t in _enquiry_attempts.get(key, [])
+        if (now - t).total_seconds() < ENQUIRY_WINDOW_MINUTES * 60
+    ]
+    if len(recent) >= MAX_ENQUIRIES_PER_WINDOW:
+        _enquiry_attempts[key] = recent
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="That is a few enquiries in a short time. Try again in an hour.",
+        )
+    recent.append(now)
+    _enquiry_attempts[key] = recent
+
+    enquiry = SalesEnquiryDB(
+        full_name=body.full_name,
+        work_email=body.work_email,
+        job_title=body.job_title,
+        company=body.company,
+        company_size=body.company_size,
+        seats=body.seats,
+        current_tool=body.current_tool,
+        timeline=body.timeline,
+        country=body.country,
+        message=body.message,
+        created_at=now.isoformat(timespec="seconds"),
+    )
+    db.add(enquiry)
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/sales-enquiries", response_model=list[SalesEnquiryOut])
+def list_sales_enquiries(
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    """Every enquiry, newest first. Platform admins only."""
+    if not _is_platform_admin(current_user):
+        raise HTTPException(status_code=403, detail="Not allowed.")
+    return (
+        db.query(SalesEnquiryDB)
+        .order_by(SalesEnquiryDB.id.desc())
+        .all()
+    )
+
+
+@app.get("/sales-enquiries/count")
+def count_sales_enquiries(
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    """How many are outstanding, and whether this account may see them.
+
+    `allowed` exists so the admin page can decide whether to render the tab
+    at all. Returning a bare zero would be ambiguous in exactly the wrong
+    way — a customer admin with no access and a platform admin with an
+    empty inbox would look identical, and the tab would either appear for
+    everyone or for no one.
+
+    Not a 403, because every admin's page calls this on load and a
+    forbidden response there is console noise rather than information.
+    """
+    allowed = _is_platform_admin(current_user)
+    if not allowed:
+        return {"allowed": False, "outstanding": 0}
+    outstanding = (
+        db.query(SalesEnquiryDB)
+        .filter((SalesEnquiryDB.handled_at == "") | (SalesEnquiryDB.handled_at.is_(None)))
+        .count()
+    )
+    return {"allowed": True, "outstanding": outstanding}
+
+
+@app.patch("/sales-enquiries/{enquiry_id}")
+def set_sales_enquiry_handled(
+    enquiry_id: int,
+    handled: bool = Body(..., embed=True),
+    db: Session = Depends(get_db),
+    current_user: UserDB = Depends(get_current_user),
+):
+    """Mark an enquiry dealt with, or put it back."""
+    if not _is_platform_admin(current_user):
+        raise HTTPException(status_code=403, detail="Not allowed.")
+
+    enquiry = db.query(SalesEnquiryDB).filter(SalesEnquiryDB.id == enquiry_id).first()
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="No such enquiry.")
+
+    if handled:
+        enquiry.handled_at = utc_now().isoformat(timespec="seconds")
+        enquiry.handled_by = current_user.name
+    else:
+        enquiry.handled_at = ""
+        enquiry.handled_by = ""
+    db.commit()
+    return {"ok": True, "handled": bool(enquiry.handled_at)}

@@ -11,6 +11,20 @@ from database import Base, TenantMixin
 
 VALID_ROLES = ("Requester", "Technician", "Both")
 VALID_STATUSES = ("Open", "In Progress", "Closed")
+
+# Enterprise enquiry form. Closed sets rather than free text so the stored
+# values stay comparable — "51-200" and "about 150" are the same answer, and
+# only one of them can be counted.
+VALID_COMPANY_SIZES = (
+    "1-50", "51-200", "201-1000", "1001-5000", "5000+",
+)
+VALID_TIMELINES = (
+    "Immediately", "This quarter", "Next quarter", "6-12 months", "Researching",
+)
+VALID_TOOLS = (
+    "Nothing formal", "Shared inbox", "Spreadsheets", "Jira Service Management",
+    "Zendesk", "ServiceNow", "Freshservice", "Other",
+)
 MIN_PASSWORD_LENGTH = 8
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -312,6 +326,56 @@ class ArticleDB(TenantMixin, Base):
     keywords:   Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[str] = mapped_column(String, default="")
     updated_at: Mapped[str] = mapped_column(String, default="")
+
+
+class SalesEnquiryDB(Base):
+    """An Enterprise enquiry from the public pricing page.
+
+    THE ONE TABLE THAT IS NOT TENANT SCOPED — organizations is the other,
+    and for the same underlying reason.
+
+    Every other table here inherits TenantMixin and is filtered to one
+    company by the session listener in database.py, which fails closed. This
+    one deliberately does not, and it is worth being explicit about why: the
+    person filling in this form does not have a company in the system yet.
+    That is the entire point of the enquiry. There is no org_id to scope it
+    to, and inventing one — pinning every row to org 1 so the shape matches
+    — would be a lie that the next person to read this schema would have to
+    reverse-engineer.
+
+    So it sits outside the tenancy system, and because it does, every query
+    against it MUST do its own access control. Nothing in the session
+    listener will catch a mistake here the way it would anywhere else. The
+    read endpoint checks for an admin of the founding organisation; see
+    main.py.
+
+    No IP address is stored. Rate limiting needs one for a few minutes, so
+    it is held in memory and never written down — a demo asking strangers
+    for their name and employer should not also keep a log of where they
+    were sitting.
+    """
+    __tablename__ = "sales_enquiries"
+
+    id:            Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+
+    full_name:     Mapped[str] = mapped_column(String)
+    work_email:    Mapped[str] = mapped_column(String, index=True)
+    job_title:     Mapped[str] = mapped_column(String, default="")
+    company:       Mapped[str] = mapped_column(String, index=True)
+    company_size:  Mapped[str] = mapped_column(String, default="")
+    seats:         Mapped[int] = mapped_column(Integer, default=0)
+    current_tool:  Mapped[str] = mapped_column(String, default="")
+    timeline:      Mapped[str] = mapped_column(String, default="")
+    country:       Mapped[str] = mapped_column(String, default="")
+    message:       Mapped[str] = mapped_column(Text, default="")
+
+    created_at:    Mapped[str] = mapped_column(String, default="", index=True)
+
+    # Derived state rather than a boolean, consistent with the rest of the
+    # schema: empty means outstanding, a timestamp means dealt with, and the
+    # row carries when and by whom without a second audit table.
+    handled_at:    Mapped[str] = mapped_column(String, default="")
+    handled_by:    Mapped[str] = mapped_column(String, default="")
 
 
 # ══════════════════════ Pydantic schemas ══════════════════════ #
@@ -802,3 +866,112 @@ class ArticleOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ── Sales enquiries ── #
+
+class SalesEnquiryCreate(BaseModel):
+    """The Enterprise contact form.
+
+    Every field is required, which is a deliberate choice about what this
+    form is for rather than an oversight: an enterprise enquiry that does
+    not say how many seats or when is not a qualified lead, and the person
+    answering it would only have to write back and ask.
+
+    `website` is a honeypot. It is rendered off-screen and hidden from
+    assistive technology, so a person never sees it and never fills it in.
+    Anything that does fill it in is a bot filling in every field it finds,
+    and the endpoint drops the submission. It costs one string and catches
+    the overwhelming majority of unsophisticated form spam without putting
+    a CAPTCHA in front of a real customer.
+    """
+    full_name: str
+    work_email: str
+    job_title: str
+    company: str
+    company_size: str
+    seats: int
+    current_tool: str
+    timeline: str
+    country: str
+    message: str
+    website: str = ""          # honeypot; must stay empty
+
+    @field_validator("full_name", "job_title", "company", "country")
+    @classmethod
+    def _required_text(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if len(cleaned) < 2:
+            raise ValueError("This field is required.")
+        if len(cleaned) > 120:
+            raise ValueError("That is longer than 120 characters.")
+        return cleaned
+
+    @field_validator("work_email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        cleaned = (v or "").strip().lower()
+        # Not a full RFC check — those reject valid addresses and accept
+        # nonsense. This catches typing a name into the email box.
+        if "@" not in cleaned or "." not in cleaned.split("@")[-1] or len(cleaned) < 6:
+            raise ValueError("That does not look like an email address.")
+        if len(cleaned) > 254:
+            raise ValueError("That email address is too long.")
+        return cleaned
+
+    @field_validator("message")
+    @classmethod
+    def _message(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if len(cleaned) < 10:
+            raise ValueError("Please say a little about what you need.")
+        if len(cleaned) > 4000:
+            raise ValueError("Please keep this under 4000 characters.")
+        return cleaned
+
+    @field_validator("company_size")
+    @classmethod
+    def _size(cls, v: str) -> str:
+        if v not in VALID_COMPANY_SIZES:
+            raise ValueError("Choose a company size.")
+        return v
+
+    @field_validator("timeline")
+    @classmethod
+    def _timeline(cls, v: str) -> str:
+        if v not in VALID_TIMELINES:
+            raise ValueError("Choose a timeline.")
+        return v
+
+    @field_validator("current_tool")
+    @classmethod
+    def _tool(cls, v: str) -> str:
+        if v not in VALID_TOOLS:
+            raise ValueError("Choose what you use today.")
+        return v
+
+    @field_validator("seats")
+    @classmethod
+    def _seats(cls, v: int) -> int:
+        if not isinstance(v, int) or v < 1:
+            raise ValueError("Enter how many technicians need an account.")
+        if v > 100000:
+            raise ValueError("Please contact us directly for that many seats.")
+        return v
+
+
+class SalesEnquiryOut(BaseModel):
+    id: int
+    full_name: str
+    work_email: str
+    job_title: str
+    company: str
+    company_size: str
+    seats: int
+    current_tool: str
+    timeline: str
+    country: str
+    message: str
+    created_at: str
+    handled_at: str
+    handled_by: str

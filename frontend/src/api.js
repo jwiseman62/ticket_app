@@ -436,3 +436,26 @@ export const updateArticle = (id, data) =>
 
 export const deleteArticle = (id) =>
   request(`/articles/${id}`, { method: 'DELETE' })
+
+
+/* ── Enterprise enquiries ────────────────────────────────────────────
+ *
+ * submitSalesEnquiry is the only write in this file the server accepts
+ * without a token: the pricing page is public and a prospective customer
+ * has no account yet. request() still attaches one if the browser happens
+ * to hold it — someone already signed in can use the form too — and the
+ * endpoint ignores it either way.
+ *
+ * Because it is an unauthenticated write on a public page, bots will find
+ * it. The server rate-limits per client address and the form carries a
+ * honeypot field. */
+
+export const submitSalesEnquiry = (body) =>
+  request('/sales-enquiries', { method: 'POST', body: JSON.stringify(body) })
+
+export const listSalesEnquiries = () => request('/sales-enquiries')
+
+export const salesEnquiryCount = () => request('/sales-enquiries/count')
+
+export const setSalesEnquiryHandled = (id, handled) =>
+  request(`/sales-enquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ handled }) })

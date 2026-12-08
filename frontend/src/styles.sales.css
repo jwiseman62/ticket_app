@@ -1,0 +1,291 @@
+/* ══════════════════════════════════════════════════════════════════════
+   ENTERPRISE ENQUIRIES
+   ══════════════════════════════════════════════════════════════════════
+   The public contact form, and the admin inbox that receives it. Loaded
+   after the other layers; removing the import takes the styling with it
+   and leaves the feature working but plain.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── The form ─────────────────────────────────────────────────────── */
+
+.sales-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(2rem, 4vw, 4rem) var(--gutter, 1.5rem) 4rem;
+  min-height: calc(100vh - var(--navbar-h, 52px));
+}
+
+/* The same light as the hero and the sign-in page, turned down. A long
+   form is the wrong place to be impressive. */
+.sales-page::before {
+  content: '';
+  position: absolute;
+  inset: -25% -10% auto -10%;
+  height: 80%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .6;
+  background:
+    radial-gradient(42% 44% at 50% 16%, var(--glow-1), transparent 70%),
+    radial-gradient(32% 32% at 22% 30%, var(--glow-2), transparent 72%);
+}
+
+.sales-card {
+  max-width: 54rem;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  padding: clamp(1.5rem, 3vw, 2.75rem);
+}
+
+.sales-head { margin-bottom: 1.5rem; }
+
+.sales-eyebrow {
+  font-size: .82rem;
+  font-weight: 500;
+  color: var(--primary);
+  margin: 0 0 .4rem;
+}
+
+.sales-head h1 {
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 3.4vw, 2.2rem);
+  letter-spacing: -.03em;
+  margin: 0 0 .6rem;
+}
+
+.sales-lede {
+  color: var(--text-muted);
+  max-width: 52ch;
+  margin: 0;
+}
+
+.sales-demo-note { margin-bottom: 1.75rem; }
+
+.sales-fieldset {
+  border: none;
+  padding: 0;
+  margin: 0 0 1.75rem;
+}
+
+.sales-fieldset legend {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  padding: 0 0 .75rem;
+  color: var(--text);
+}
+
+/* Two columns where there is room, one where there is not. auto-fit rather
+   than a breakpoint so it also behaves inside a narrow container. */
+.sales-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem 1.25rem;
+}
+
+.sales-form .form-group { margin-bottom: 0; }
+
+.sales-form label {
+  display: block;
+  font-size: .82rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-bottom: .35rem;
+}
+
+.sales-error {
+  margin: .35rem 0 0;
+  font-size: .78rem;
+  color: var(--danger);
+}
+
+.sales-form [aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.sales-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .75rem;
+  padding-top: .5rem;
+  border-top: 1px solid var(--border-subtle);
+  margin-top: .5rem;
+}
+
+/* The honeypot.
+   Moved off-screen rather than display:none, because some bots skip
+   anything hidden and fill anything they can parse. It is out of the tab
+   order and hidden from assistive technology in the markup, so no person
+   ever meets it. */
+.sales-hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* ── Sent ─────────────────────────────────────────────────────────── */
+
+.sales-done { text-align: center; }
+
+.sales-done-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--success) 18%, var(--surface));
+  color: var(--success);
+  font-size: 1.4rem;
+}
+
+.sales-done h1 {
+  font-family: var(--font-display);
+  letter-spacing: -.03em;
+  margin: 0 0 .6rem;
+}
+
+.sales-note {
+  color: var(--text-muted);
+  font-size: .88rem;
+  max-width: 44ch;
+  margin: 1rem auto 0;
+}
+
+.sales-done-actions {
+  display: flex;
+  justify-content: center;
+  gap: .75rem;
+  margin-top: 1.75rem;
+  flex-wrap: wrap;
+}
+
+/* ── The inbox ────────────────────────────────────────────────────── */
+
+.sales-inbox-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.sales-inbox-tabs { display: flex; gap: .4rem; }
+
+.sales-inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .6rem;
+}
+
+.sales-enquiry {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.sales-enquiry.is-handled { opacity: .72; }
+
+.sales-enquiry-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: .85rem 1rem;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.sales-enquiry-head:hover { background: var(--surface-2); }
+
+.sales-enquiry-who { display: grid; flex: 1 1 12rem; min-width: 0; }
+.sales-enquiry-who strong { font-size: .95rem; }
+
+.sales-enquiry-sub {
+  font-size: .8rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-enquiry-facts { display: flex; gap: .4rem; flex-wrap: wrap; }
+
+.sales-enquiry-when {
+  font-size: .78rem;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.sales-enquiry-body {
+  padding: 0 1rem 1rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sales-enquiry-facts-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: .6rem 1rem;
+  margin: 1rem 0;
+}
+
+.sales-enquiry-facts-list dt {
+  font-size: .72rem;
+  color: var(--text-faint);
+  margin-bottom: .1rem;
+}
+
+.sales-enquiry-facts-list dd { margin: 0; font-size: .88rem; }
+
+.sales-enquiry-message {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: .85rem 1rem;
+  margin: 0 0 1rem;
+  white-space: pre-wrap;
+  font-size: .9rem;
+}
+
+.sales-enquiry-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 620px) {
+  .sales-enquiry-head { flex-wrap: wrap; }
+  .sales-enquiry-when { width: 100%; }
+}
+
+/* A plain fact, not a status. Deliberately without the dot that .badge
+   carries, because the dot is how this interface says "this is a state". */
+.sales-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: .14rem .55rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: .72rem;
+  font-weight: 500;
+  white-space: nowrap;
+}

@@ -4,15 +4,31 @@ import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../api.js'
 import UserManagement from '../components/UserManagement.jsx'
 import InviteManager  from '../components/InviteManager.jsx'
+import SalesInbox     from '../components/SalesInbox.jsx'
 
 const TABS = [
   { id: 'users',   label: 'Users',        icon: '👥' },
   { id: 'invites', label: 'Access Codes', icon: '🎟' },
+  /* Only rendered for an administrator of the founding organisation — the
+     server decides, and says so in /sales-enquiries/count. See SalesInbox. */
+  { id: 'sales',   label: 'Enterprise',   icon: '📨', platformOnly: true },
 ]
 
 export default function Admin() {
   const { user } = useAuth()
   const [tab, setTab] = useState('users')
+  const [sales, setSales] = useState({ allowed: false, outstanding: 0 })
+
+  useEffect(() => {
+    let cancelled = false
+    api.salesEnquiryCount()
+      .then((r) => { if (!cancelled) setSales(r) })
+      // A customer admin gets allowed:false rather than an error, so a
+      // failure here means the server is unreachable, not forbidden —
+      // either way the tab stays hidden and nothing else is affected.
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   // Small headline counts so the page says something at a glance
   const [counts, setCounts] = useState(null)
@@ -62,7 +78,7 @@ export default function Admin() {
       )}
 
       <div className="tab-bar">
-        {TABS.map((t) => (
+        {TABS.filter((t) => !t.platformOnly || sales.allowed).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -73,12 +89,16 @@ export default function Admin() {
             {t.id === 'invites' && counts?.pending > 0 && (
               <span className="tab-badge">{counts.pending}</span>
             )}
+            {t.id === 'sales' && sales.outstanding > 0 && (
+              <span className="tab-badge">{sales.outstanding}</span>
+            )}
           </button>
         ))}
       </div>
 
       {tab === 'users'   && <UserManagement currentUser={user} />}
       {tab === 'invites' && <InviteManager />}
+      {tab === 'sales'   && sales.allowed && <SalesInbox />}
     </div>
   )
 }
