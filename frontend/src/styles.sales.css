@@ -1,9 +1,11 @@
 /* ══════════════════════════════════════════════════════════════════════
-   ENTERPRISE ENQUIRIES
+   ENTERPRISE ENQUIRIES, AND THE NOT-FOUND PAGE
    ══════════════════════════════════════════════════════════════════════
-   The public contact form, and the admin inbox that receives it. Loaded
-   after the other layers; removing the import takes the styling with it
-   and leaves the feature working but plain.
+   The public contact form, the admin inbox that receives it, and the
+   handful of rules the 404 page needs. The last of those is here rather
+   than in a file of its own because twenty lines do not justify a sixth
+   stylesheet and an extra import. Loaded after the other layers; removing
+   the import takes the styling with it and leaves both working but plain.
    ══════════════════════════════════════════════════════════════════════ */
 
 /* ── The form ─────────────────────────────────────────────────────── */
@@ -288,4 +290,38 @@
   font-size: .72rem;
   font-weight: 500;
   white-space: nowrap;
+}
+
+
+/* ── Not found ────────────────────────────────────────────────────────
+   Sits in .auth-page / .auth-card, which already handle the centring,
+   the card and the background light, so this is only the three things
+   the page adds. */
+
+.notfound-actions {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+
+/* The path that failed. Mono because it is a machine string and because
+   a trailing space or a capital letter has to be visible — that is the
+   whole reason it is on screen. */
+.notfound-path {
+  font-family: var(--mono);
+  font-size: .82rem;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: .4rem .7rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.notfound-links {
+  display: flex;
+  gap: .6rem;
+  flex-wrap: wrap;
+  justify-content: center;
 }

@@ -4,19 +4,20 @@ import { ThemeProvider } from './context/ThemeContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
 import { ConfirmProvider } from './context/ConfirmContext.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import ScrollToTop  from './components/ScrollToTop.jsx'
+import RouteEffects from './components/RouteEffects.jsx'
 import Navbar    from './components/Navbar.jsx'
 import ChatWidget from './components/ChatWidget.jsx'
 import TermsGate  from './components/TermsGate.jsx'
 import Landing   from './pages/Landing.jsx'
 import Terms     from './pages/Terms.jsx'
 import Pricing   from './pages/Pricing.jsx'
+import ContactSales from './pages/ContactSales.jsx'
+import NotFound from './pages/NotFound.jsx'
 import Welcome   from './pages/Welcome.jsx'
 import Login     from './pages/Login.jsx'
 import Register  from './pages/Register.jsx'
 import Home      from './pages/Home.jsx'
-import Dashboard from './pages/Dashboard.jsx'
-import TicketDetail  from './pages/TicketDetail.jsx'
+import Queue     from './pages/Queue.jsx'
 import Announcements from './pages/Announcements.jsx'
 import Archive       from './pages/Archive.jsx'
 import KnowledgeBase from './pages/KnowledgeBase.jsx'
@@ -118,6 +119,8 @@ function AppRoutes() {
       <Route path="/terms"     element={<PublicLayout><Terms /></PublicLayout>} />
       {/* Public: people compare plans before they sign up. */}
       <Route path="/pricing"   element={<PublicLayout><Pricing /></PublicLayout>} />
+      {/* Public: a prospective customer has no account yet. */}
+      <Route path="/contact-sales" element={<PublicLayout><ContactSales /></PublicLayout>} />
 
       {/* Auth */}
       <Route path="/login"     element={<AuthLayout><Login /></AuthLayout>} />
@@ -127,8 +130,8 @@ function AppRoutes() {
       {/* Not a gate: reachable, skippable, and replayable from the profile. */}
       <Route path="/welcome"   element={<PrivateLayout><Welcome /></PrivateLayout>} />
       <Route path="/dashboard" element={<PrivateLayout><Home /></PrivateLayout>} />
-      <Route path="/tickets"   element={<PrivateLayout><Dashboard /></PrivateLayout>} />
-      <Route path="/tickets/:id" element={<PrivateLayout><TicketDetail /></PrivateLayout>} />
+      <Route path="/tickets"   element={<PrivateLayout><Queue /></PrivateLayout>} />
+      <Route path="/tickets/:id" element={<PrivateLayout><Queue /></PrivateLayout>} />
       <Route path="/announcements" element={<PrivateLayout><Announcements /></PrivateLayout>} />
       <Route path="/archive"   element={<PrivateLayout><Archive /></PrivateLayout>} />
       <Route path="/kb"        element={<PrivateLayout><KnowledgeBase /></PrivateLayout>} />
@@ -139,8 +142,15 @@ function AppRoutes() {
       <Route path="/redeem"    element={<Redeem />} />
       <Route path="/admin"     element={<AdminLayout><Admin /></AdminLayout>} />
 
-      {/* Fallback */}
-      <Route path="*"          element={<Navigate to="/" replace />} />
+      {/* No route matched.
+
+          This used to be <Navigate to="/" replace />, which turned every
+          unknown URL into a silent trip to the home page — a mistyped
+          link, a stale bookmark and an unregistered route all looked
+          identical, and all looked intentional. NotFound says what
+          happened and shows the path, so a missing route announces
+          itself instead of hiding as a redirect. */}
+      <Route path="*" element={<PublicLayout><NotFound /></PublicLayout>} />
     </Routes>
   )
 }
@@ -152,7 +162,9 @@ export default function App() {
         <ConfirmProvider>
           <AuthProvider>
             <BrowserRouter>
-              <ScrollToTop />
+              {/* Inside the router because it reads the location; outside
+                  the boundary because it renders nothing to break. */}
+              <RouteEffects />
               <ErrorBoundary>
                 <Session />
               </ErrorBoundary>
