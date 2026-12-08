@@ -117,11 +117,9 @@ export default function Pricing() {
                       Current plan
                     </button>
                   ) : plan.id === 'enterprise' ? (
-                    <a className="btn btn-ghost btn-block"
-                       href="https://www.linkedin.com/in/jefferson-wiseman-718332155"
-                       target="_blank" rel="noopener noreferrer">
+                    <Link to="/contact-sales" className="btn btn-ghost btn-block">
                       {plan.cta}
-                    </a>
+                    </Link>
                   ) : (
                     <button type="button"
                             className={`btn btn-block ${plan.highlight
