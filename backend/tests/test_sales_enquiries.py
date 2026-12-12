@@ -1,0 +1,149 @@
+"""The Enterprise enquiry form.
+
+The only unauthenticated write in the application, which is why it has a
+honeypot and a rate limit, and why both are worth asserting rather than
+assuming.
+"""
+import uuid
+
+import pytest
+
+import main
+
+
+def enquiry(**overrides):
+    body = {
+        "full_name": "Dana Okonkwo",
+        "work_email": f"dana.{uuid.uuid4().hex[:6]}@meridian-health.example",
+        "job_title": "Head of IT Operations",
+        "company": "Meridian Health",
+        "company_size": "1001-5000",
+        "seats": 40,
+        "current_tool": "ServiceNow",
+        "timeline": "This quarter",
+        "country": "Ireland",
+        "message": "Four hospitals on ServiceNow, looking at a Q1 migration.",
+        "website": "",
+    }
+    body.update(overrides)
+    return body
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit():
+    """The limiter is module-level and in memory, so it leaks between tests.
+
+    Clearing it per test means each one starts from a known position
+    instead of depending on how many enquiries the tests before it posted.
+    """
+    main._enquiry_attempts.clear()
+    yield
+    main._enquiry_attempts.clear()
+
+
+def _count(client, northwind):
+    return len(client.get("/sales-enquiries", headers=northwind).json())
+
+
+def test_anyone_can_submit_without_signing_in(client, northwind):
+    before = _count(client, northwind)
+    r = client.post("/sales-enquiries", json=enquiry())
+    assert r.status_code == 201, r.text
+    assert _count(client, northwind) == before + 1
+
+
+def test_the_honeypot_is_accepted_and_discarded(client, northwind):
+    """Answer 201, store nothing.
+
+    Rejecting it would tell whoever wrote the bot which field to leave
+    alone next time, so the response is indistinguishable from success.
+    """
+    before = _count(client, northwind)
+    r = client.post("/sales-enquiries", json=enquiry(website="http://spam.example"))
+    assert r.status_code == 201
+    assert _count(client, northwind) == before, "honeypot submissions must not be stored"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("work_email", "not-an-email"),
+    ("full_name", "x"),
+    ("company_size", "enormous"),
+    ("timeline", "whenever"),
+    ("current_tool", "carrier pigeon"),
+    ("seats", 0),
+    ("message", "hi"),
+])
+def test_bad_input_is_refused_field_by_field(client, field, value):
+    r = client.post("/sales-enquiries", json=enquiry(**{field: value}))
+    assert r.status_code == 422, f"{field}={value!r} should not be accepted"
+    assert any(field in str(err.get("loc", "")) for err in r.json()["detail"]), (
+        f"the error should name {field}: {r.text[:200]}"
+    )
+
+
+def test_a_flood_from_one_client_is_throttled(client):
+    for i in range(main.MAX_ENQUIRIES_PER_WINDOW):
+        r = client.post("/sales-enquiries", json=enquiry())
+        assert r.status_code == 201, f"submission {i + 1} should be allowed"
+
+    blocked = client.post("/sales-enquiries", json=enquiry())
+    assert blocked.status_code == 429
+    assert "hour" in blocked.json()["detail"].lower()
+
+
+def test_only_the_platform_administrator_can_read_them(client, northwind, globex, nw_tech):
+    """An enquiry belongs to whoever runs Tech Help, not to a customer.
+
+    Northwind is the founding organisation and stands in for the vendor
+    here; Globex is a customer like any other and must see nothing.
+    """
+    client.post("/sales-enquiries", json=enquiry())
+
+    assert client.get("/sales-enquiries", headers=northwind).status_code == 200
+    assert client.get("/sales-enquiries", headers=globex).status_code == 403
+    assert client.get("/sales-enquiries", headers=nw_tech).status_code == 403
+    assert client.get("/sales-enquiries").status_code == 401
+
+
+def test_the_count_says_whether_you_are_allowed(client, northwind, globex):
+    """`allowed` exists so the admin page can decide whether to show the tab.
+
+    A bare zero would make a customer admin with no access and a platform
+    admin with an empty inbox look identical.
+    """
+    assert client.get("/sales-enquiries/count", headers=northwind).json()["allowed"] is True
+    body = client.get("/sales-enquiries/count", headers=globex).json()
+    assert body["allowed"] is False
+    assert body["outstanding"] == 0
+
+
+def test_marking_one_handled_records_who_and_when(client, northwind, globex):
+    client.post("/sales-enquiries", json=enquiry())
+    newest = client.get("/sales-enquiries", headers=northwind).json()[0]
+    assert newest["handled_at"] == ""
+
+    assert client.patch(f"/sales-enquiries/{newest['id']}",
+                        headers=globex, json={"handled": True}).status_code == 403
+
+    r = client.patch(f"/sales-enquiries/{newest['id']}",
+                     headers=northwind, json={"handled": True})
+    assert r.status_code == 200
+
+    updated = next(e for e in client.get("/sales-enquiries", headers=northwind).json()
+                   if e["id"] == newest["id"])
+    assert updated["handled_at"], "handled is a timestamp, not a flag"
+    assert updated["handled_by"] == "demo.admin"
+
+
+def test_enquiries_are_not_tenant_scoped(client, northwind):
+    """The one table besides organizations that sits outside the tenancy
+    filter, because the person filling in the form has no company yet.
+
+    Asserted here so that if somebody later adds TenantMixin to it for
+    consistency, this fails rather than the enquiries quietly vanishing.
+    """
+    from models import SalesEnquiryDB
+    from database import TenantMixin
+
+    assert not issubclass(SalesEnquiryDB, TenantMixin)
+    assert not hasattr(SalesEnquiryDB, "org_id")

@@ -1,0 +1,131 @@
+name: CI
+
+# Runs on every push and every pull request.
+#
+# Until now the only workflow in this repository was the nightly demo
+# reset, which meant a green tick said the demo had been wiped — not that
+# the code worked. Every bug this project has had was found by a person
+# clicking around afterwards.
+#
+# Three jobs, deliberately separate so a failure names itself: a broken
+# API test and a broken stylesheet should not look the same from the
+# commit list.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to the same branch cancels the run in progress. Nobody needs
+# the results of the commit they have already replaced.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run pytest
+        # The suite builds its own throwaway SQLite database in a temp
+        # directory, so no service container is needed. DEMO_MODE is set by
+        # conftest before the application is imported.
+        run: pytest
+
+  frontend:
+    name: Frontend lint, unit tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        # A build failure is a real failure: Vercel runs the same command,
+        # so anything that breaks here would have broken the deploy.
+        run: npm run build
+
+  e2e:
+    name: End-to-end smoke tests
+    runs-on: ubuntu-latest
+    # Slowest of the three, and it only makes sense if the parts work.
+    needs: [backend, frontend]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Install Chromium
+        # Only Chromium. The mobile project runs Chromium at a phone's
+        # size rather than WebKit, so this is the only browser needed and
+        # the download stays under a minute.
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run the smoke tests
+        # playwright.config.js starts both servers and waits for each to
+        # answer, so there is no sleep-and-hope here.
+        run: npm run test:e2e
+        working-directory: frontend
+
+      - name: Upload the report when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7

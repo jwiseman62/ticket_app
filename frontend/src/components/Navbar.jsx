@@ -45,6 +45,22 @@ export default function Navbar() {
             </Link>
           ))}
 
+          {/* Your name in the bar is a link to the profile, and that name is
+              hidden once the bar collapses — so without this entry the
+              account page has no route at all below 1024px. It was the only
+              link to /profile in the application.
+
+              Here rather than in privateLinks because it belongs to the
+              account, not to the product, and because the bar has no room
+              for a seventh link above the breakpoint. */}
+          <Link
+            to="/profile"
+            className={`nav-link nav-link-account ${location.pathname === '/profile' ? 'active' : ''}`}
+            onClick={() => setOpen(false)}
+          >
+            {user.name} · Profile
+          </Link>
+
           {/* The "＋ Get help" button in the right-hand cluster is hidden
               once the bar collapses, so the action moves into the menu
               rather than disappearing. CSS shows exactly one of the two. */}

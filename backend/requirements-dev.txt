@@ -1,0 +1,6 @@
+# Test-only dependencies. Not installed in production — Render builds from
+# requirements.txt alone, so nothing here ships to the running service.
+-r requirements.txt
+
+pytest
+httpx          # FastAPI's TestClient is built on it

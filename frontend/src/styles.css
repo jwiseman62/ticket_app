@@ -5787,8 +5787,24 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* Above the collapse the menu link is redundant — the toolbar CTA is
    showing instead. */
+@media (max-width: 1024px) {
+  /* Sits below a hairline so it reads as the account, not another
+     product page. */
+  .nav-link-account {
+    margin-top: .35rem;
+    padding-top: .75rem;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    border-radius: 0;
+  }
+  .nav-link-account.active { color: var(--primary); }
+}
+
+/* Above the collapse both menu entries are redundant — the toolbar CTA
+   and the username link are showing instead. */
 @media (min-width: 1025px) {
-  .nav-link-cta { display: none; }
+  .nav-link-cta,
+  .nav-link-account { display: none; }
 }
 
 @media (max-width: 480px) {
