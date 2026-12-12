@@ -30,6 +30,24 @@ dist/
 npm-debug.log*
 yarn-error.log*
 
+# ── Test output ──────────────────────────────────────────────────── #
+# Written by a test run, regenerated every time, and large: traces and
+# failure screenshots are megabytes each.
+#
+# The rest of what the suites produce is already covered above —
+# backend/e2e.db by *.db, tests/__pycache__ by __pycache__/, and
+# .pytest_cache/ by its own entry.
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/coverage/
+
+# Playwright keeps browsers outside the repository by default. This is
+# only here for the case where PLAYWRIGHT_BROWSERS_PATH=0 puts them in
+# node_modules — which node_modules/ already covers — or where someone
+# points it at the project folder.
+frontend/.playwright/
+
 # ── Editors and OS ───────────────────────────────────────────────── #
 .DS_Store
 Thumbs.db
