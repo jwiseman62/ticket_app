@@ -5723,7 +5723,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 @media (max-width: 560px) {
   .tour-head { flex-direction: column; gap: .5rem; }
   .tour-foot { flex-direction: column-reverse; align-items: stretch; }
-  .tour-actions { justify-content: space-between; }
+    /* Back is absent on the first step, and space-between with a single
+     child parks it on the left — so Next jumps sides between step 1 and
+     step 2. Pushing the primary button right with an auto margin puts it
+     in the same place whether or not Back is there. */
+  .tour-actions { justify-content: flex-end; }
+  .tour-actions .btn-primary { margin-left: auto; }
   .tour-count { text-align: center; }
 }
 
