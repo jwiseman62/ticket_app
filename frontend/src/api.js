@@ -459,3 +459,38 @@ export const salesEnquiryCount = () => request('/sales-enquiries/count')
 
 export const setSalesEnquiryHandled = (id, handled) =>
   request(`/sales-enquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ handled }) })
+
+
+/* ── Platform console ─────────────────────────────────────────────────
+ *
+ * The vendor's view of its customers, not a customer's view of anything.
+ * Every one of these returns 404 — not 403 — for an account that is not a
+ * platform owner, so a customer's admin poking at /platform/companies
+ * learns nothing about whether such a thing exists.
+ *
+ * Note the absence of any "read a company's tickets" call. The server has
+ * no endpoint for it; these return counts and company metadata only. */
+
+export const platformOverview = () => request('/platform/overview')
+
+export const platformCompanies = () => request('/platform/companies')
+
+export const platformAudit = () => request('/platform/audit')
+
+export const suspendCompany = (id, reason) =>
+  request(`/platform/companies/${id}/suspend`,
+          { method: 'POST', body: JSON.stringify({ reason }) })
+
+export const reactivateCompany = (id, reason) =>
+  request(`/platform/companies/${id}/reactivate`,
+          { method: 'POST', body: JSON.stringify({ reason }) })
+
+export const changeCompanyPlan = (id, plan, reason) =>
+  request(`/platform/companies/${id}/plan`,
+          { method: 'PATCH', body: JSON.stringify({ plan, reason }) })
+
+/** Irreversible. `confirmSlug` must equal the company's slug exactly. */
+export const deleteCompany = (id, confirmSlug, reason) =>
+  request(`/platform/companies/${id}`,
+          { method: 'DELETE',
+            body: JSON.stringify({ confirm_slug: confirmSlug, reason }) })

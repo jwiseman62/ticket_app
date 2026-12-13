@@ -17,7 +17,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from database import (
@@ -26,11 +26,16 @@ from database import (
 from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES, LOCKOUT_MINUTES, TERMS_VERSION,
     clear_failed_logins, create_access_token, get_current_user, hash_password,
-    is_locked_out, register_failed_login, require_admin, require_staff,
-    terms_outstanding, utc_now, utc_now_iso, verify_password,
+    is_locked_out, register_failed_login, require_admin, require_platform_owner,
+    require_staff, terms_outstanding, utc_now, utc_now_iso, verify_password,
 )
 from database import (Base, SessionLocal, describe_backend, engine, get_db,
-                      migrate)
+                      migrate,
+                      # The authoritative list of company-owned tables, used
+                      # by the console's delete. Importing it rather than
+                      # restating it means a tenant table added later is
+                      # cleaned up without anyone remembering to come here.
+                      _TENANT_TABLES)
 from email_utils import email_configured, send_bulk, send_notification
 from models import (
     ArticleCreate, ArticleDB, ArticleOut,
@@ -47,6 +52,8 @@ from models import (
     UserLevelUpdate, UserPlanUpdate, PlanOut, VALID_PLANS,
     SalesEnquiryDB, SalesEnquiryCreate, SalesEnquiryOut,
     OrganizationDB,
+    PlatformAuditDB, PlatformAuditOut, PlatformCompanyOut, PlatformOverviewOut,
+    CompanySuspend, CompanyPlanChange,
 )
 from seed_articles import SEED_ARTICLES
 
@@ -470,7 +477,13 @@ def _mark_signed_in(db: Session, user: UserDB) -> dict:
             # Saves the client a round trip: it knows to show the acceptance
             # screen the moment the token lands.
             "terms_required": terms_outstanding(user),
-            "terms_version": TERMS_VERSION}
+            "terms_version": TERMS_VERSION,
+            # Drives whether the console link appears. Not in the token:
+            # the token is a bearer credential the client can read but the
+            # server must not trust back, and ownership is re-checked
+            # server-side on every console request anyway. This flag only
+            # decides whether a menu entry is drawn.
+            "platform_owner": user.is_platform_owner}
 
 
 # ═══════════════════════════ AUTH ═══════════════════════════ #
@@ -670,6 +683,23 @@ def login(form: OAuth2PasswordRequestForm = Depends(),
                 "username": user.name,
                 "email_hint": masked,
                 "message": f"We sent a 6-digit code to {masked}.",
+            },
+        )
+
+    # Suspension is checked here, after the password has been verified, and
+    # not alongside the company lookup at the top. Checking it earlier would
+    # tell anyone who typed a company name whether that company exists and
+    # what state it is in — which is exactly the disclosure the shared
+    # `bad_credentials` response above exists to prevent. By this point the
+    # caller has proved the account is theirs, so naming the state leaks
+    # nothing they did not already know.
+    if not user.is_platform_owner and org.is_suspended:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "company_suspended",
+                "message": "This company's access to Tech Help has been "
+                           "suspended. Please contact your administrator.",
             },
         )
 
@@ -2708,3 +2738,291 @@ def set_sales_enquiry_handled(
         enquiry.handled_by = ""
     db.commit()
     return {"ok": True, "handled": bool(enquiry.handled_at)}
+
+
+# ═════════════════════ PLATFORM CONSOLE ═════════════════════ #
+#
+# The vendor's view of its customers. Everything below is gated on
+# require_platform_owner, which consults the `platform_owner_since` column
+# and never `role` — being an admin of a customer company grants nothing
+# here, and being an owner grants nothing inside a customer company.
+#
+# The hard boundary of this section: it reports COUNTS AND COMPANY
+# METADATA, and nothing else. No ticket title, description, comment,
+# message, article or customer email address is read by any endpoint here.
+# That is enforced by the response models in models.py, which have no field
+# capable of carrying such a value — so adding one would be a visible,
+# reviewable change rather than an accident.
+#
+# Reads are not audited; writes always are. See PlatformAuditDB.
+
+def _audit(db: Session, actor: UserDB, action: str,
+           org: OrganizationDB, reason: str, detail: str = "") -> None:
+    """Record a console write. Called before the commit it describes."""
+    db.add(PlatformAuditDB(
+        at=utc_now_iso(),
+        actor=actor.name,
+        action=action,
+        org_id=org.id,
+        org_name=org.name,
+        reason=(reason or "").strip(),
+        detail=detail,
+    ))
+
+
+@app.get("/platform/overview", response_model=PlatformOverviewOut)
+def platform_overview(
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Totals across every company."""
+    orgs = db.query(OrganizationDB).all()
+
+    with cross_org(db, "platform console: totals across every company"):
+        users = db.query(func.count(UserDB.id)).scalar() or 0
+        tickets = (
+            db.query(func.count(TicketDB.id))
+            .filter(or_(TicketDB.deleted_at == "", TicketDB.deleted_at.is_(None)))
+            .scalar() or 0
+        )
+        tickets_open = (
+            db.query(func.count(TicketDB.id))
+            .filter(TicketDB.status == "Open")
+            .filter(or_(TicketDB.deleted_at == "", TicketDB.deleted_at.is_(None)))
+            .scalar() or 0
+        )
+
+    by_plan: dict = {}
+    for plan in VALID_PLANS:
+        by_plan[plan] = 0
+    for org in orgs:
+        by_plan[org.plan] = by_plan.get(org.plan, 0) + 1
+
+    return PlatformOverviewOut(
+        companies=len(orgs),
+        companies_suspended=sum(1 for o in orgs if o.is_suspended),
+        users=users,
+        tickets=tickets,
+        tickets_open=tickets_open,
+        by_plan=by_plan,
+    )
+
+
+@app.get("/platform/companies", response_model=List[PlatformCompanyOut])
+def platform_companies(
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Every customer company, with counts.
+
+    Three grouped queries rather than three per company: the obvious
+    implementation loops over organisations and counts inside the loop,
+    which is fine at two companies and quietly becomes 3N queries at two
+    hundred.
+    """
+    orgs = db.query(OrganizationDB).order_by(OrganizationDB.id).all()
+
+    with cross_org(db, "platform console: per-company counts"):
+        role_counts = (
+            db.query(UserDB.org_id, UserDB.role, func.count(UserDB.id))
+            .group_by(UserDB.org_id, UserDB.role)
+            .all()
+        )
+        live = or_(TicketDB.deleted_at == "", TicketDB.deleted_at.is_(None))
+        status_counts = (
+            db.query(TicketDB.org_id, TicketDB.status, func.count(TicketDB.id))
+            .filter(live)
+            .group_by(TicketDB.org_id, TicketDB.status)
+            .all()
+        )
+        activity = (
+            db.query(TicketDB.org_id, func.max(TicketDB.updated_at))
+            .filter(live)
+            .group_by(TicketDB.org_id)
+            .all()
+        )
+
+    roles: dict = {}
+    for org_id, role, count in role_counts:
+        roles.setdefault(org_id, {})[role] = count
+    statuses: dict = {}
+    for org_id, stat_, count in status_counts:
+        statuses.setdefault(org_id, {})[stat_] = count
+    last_seen = {org_id: (ts or "") for org_id, ts in activity}
+
+    out = []
+    for org in orgs:
+        r = roles.get(org.id, {})
+        s = statuses.get(org.id, {})
+        out.append(PlatformCompanyOut(
+            id=org.id,
+            name=org.name,
+            slug=org.slug,
+            plan=org.plan,
+            created_at=org.created_at or "",
+            suspended_at=org.suspended_at or "",
+            suspended_reason=org.suspended_reason or "",
+            users_total=sum(r.values()),
+            admins=r.get("Both", 0),
+            technicians=r.get("Technician", 0),
+            requesters=r.get("Requester", 0),
+            tickets_total=sum(s.values()),
+            tickets_open=s.get("Open", 0),
+            tickets_in_progress=s.get("In Progress", 0),
+            tickets_closed=s.get("Closed", 0),
+            last_activity=last_seen.get(org.id, ""),
+        ))
+    return out
+
+
+def _get_org_or_404(db: Session, org_id: int) -> OrganizationDB:
+    org = db.query(OrganizationDB).filter(OrganizationDB.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="No such company.")
+    return org
+
+
+@app.post("/platform/companies/{org_id}/suspend")
+def suspend_company(
+    org_id: int,
+    body: CompanySuspend,
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Cut off a company's access. Everyone in it is locked out at once."""
+    org = _get_org_or_404(db, org_id)
+    if org.is_suspended:
+        raise HTTPException(status_code=409,
+                            detail="That company is already suspended.")
+    if org.id == owner.org_id:
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot suspend the company your own account is in.")
+
+    org.suspended_at = utc_now_iso()
+    org.suspended_reason = body.reason
+    _audit(db, owner, "company.suspend", org, body.reason)
+    db.commit()
+    return {"ok": True, "suspended_at": org.suspended_at}
+
+
+@app.post("/platform/companies/{org_id}/reactivate")
+def reactivate_company(
+    org_id: int,
+    body: CompanySuspend,
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Restore a suspended company."""
+    org = _get_org_or_404(db, org_id)
+    if not org.is_suspended:
+        raise HTTPException(status_code=409,
+                            detail="That company is not suspended.")
+
+    was = org.suspended_reason
+    org.suspended_at = ""
+    org.suspended_reason = ""
+    _audit(db, owner, "company.reactivate", org, body.reason,
+           detail=f"was suspended for: {was}" if was else "")
+    db.commit()
+    return {"ok": True}
+
+
+@app.patch("/platform/companies/{org_id}/plan")
+def change_company_plan(
+    org_id: int,
+    body: CompanyPlanChange,
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Move a company between plans."""
+    org = _get_org_or_404(db, org_id)
+    if org.plan == body.plan:
+        raise HTTPException(status_code=409,
+                            detail=f"That company is already on {body.plan}.")
+
+    before = org.plan
+    org.plan = body.plan
+    _audit(db, owner, "company.plan", org, body.reason,
+           detail=f"{before} → {body.plan}")
+    db.commit()
+    return {"ok": True, "plan": org.plan}
+
+
+# Children before parents. SQLite does not enforce foreign keys unless the
+# pragma is on, but PostgreSQL always does, so an order that happens to
+# work locally can fail on the deployed database. Anything in
+# _TENANT_TABLES that is missing from this list is swept afterwards rather
+# than silently left behind, so adding a tenant table later leaks rows at
+# worst in the wrong order, never not at all.
+_DELETE_ORDER = (
+    "attachments", "comments", "messages", "conversations",
+    "tickets", "announcements", "invite_codes", "articles", "users",
+)
+
+
+@app.delete("/platform/companies/{org_id}")
+def delete_company(
+    org_id: int,
+    confirm_slug: str = Body(..., embed=True),
+    reason: str = Body(..., embed=True),
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Delete a company and everything in it. There is no undo.
+
+    The caller must type the company's slug. An id in a URL is too easy to
+    get wrong by one, and the thing on the other side of that mistake is
+    every ticket a customer has ever filed.
+    """
+    org = _get_org_or_404(db, org_id)
+
+    if org.id == owner.org_id:
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot delete the company your own account is in.")
+    if (confirm_slug or "").strip().lower() != org.slug:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Type the company's slug ({org.slug}) to confirm.")
+    if len((reason or "").strip()) < 8:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a reason of at least 8 characters.")
+
+    # Written first: if the deletion fails halfway, the attempt is still on
+    # the record. Both happen in one transaction, so a failure rolls the
+    # audit row back too — but the ordering costs nothing and the intent is
+    # worth stating.
+    name, slug = org.name, org.slug
+    _audit(db, owner, "company.delete", org, reason,
+           detail=f"slug={slug}")
+
+    tables = list(_DELETE_ORDER) + [
+        t for t in _TENANT_TABLES if t not in _DELETE_ORDER
+    ]
+    removed = {}
+    for table in tables:
+        result = db.execute(
+            text(f"DELETE FROM {table} WHERE org_id = :oid"), {"oid": org.id})
+        if result.rowcount:
+            removed[table] = result.rowcount
+    db.delete(org)
+    db.commit()
+
+    return {"ok": True, "deleted": name, "slug": slug, "rows": removed}
+
+
+@app.get("/platform/audit", response_model=List[PlatformAuditOut])
+def platform_audit(
+    limit: int = Query(200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """The record of every change made through this console."""
+    return (
+        db.query(PlatformAuditDB)
+        .order_by(PlatformAuditDB.id.desc())
+        .limit(limit)
+        .all()
+    )

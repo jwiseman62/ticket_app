@@ -1,0 +1,438 @@
+/* ═══════════════════ PLATFORM CONSOLE ═══════════════════
+ *
+ * The vendor's back office. It uses the application's tokens so it is
+ * recognisably the same product, but it is deliberately plainer than the
+ * customer-facing pages: no gradients, no glow, no reveal animations.
+ * This is the screen where someone suspends a paying customer, and it
+ * should feel like a ledger rather than a dashboard.
+ *
+ * Every custom property below is defined here and derived from the main
+ * palette, so this file cannot break if a token elsewhere is renamed.
+ */
+
+.pl-page {
+  --pl-hair: color-mix(in srgb, var(--border) 70%, transparent);
+  --pl-ink: color-mix(in srgb, var(--text) 62%, transparent);
+  --pl-off: var(--danger);
+
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+.pl-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pl-title {
+  margin: 0;
+  font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.1rem);
+  letter-spacing: -0.02em;
+}
+
+.pl-sub {
+  margin: .25rem 0 0;
+  color: var(--pl-ink);
+  font-size: .9rem;
+}
+
+/* The boundary of the console, stated on the console. Someone arriving
+   here for the first time should not have to read the source to find out
+   whether they can read a customer's tickets. */
+.pl-boundary {
+  margin: 1.25rem 0 0;
+  padding: .75rem .9rem;
+  border-left: 2px solid var(--primary);
+  background: var(--accent-tint);
+  border-radius: 0 var(--radius, 8px) var(--radius, 8px) 0;
+  font-size: .88rem;
+  line-height: 1.5;
+}
+
+.pl-flash {
+  position: relative;
+  margin: 1rem 0 0;
+  padding: .7rem 2.2rem .7rem .9rem;
+  background: var(--surface-2);
+  border: 1px solid var(--pl-hair);
+  border-radius: var(--radius, 8px);
+  font-size: .9rem;
+}
+
+.pl-flash-x {
+  position: absolute;
+  top: .35rem;
+  right: .45rem;
+  border: 0;
+  background: none;
+  color: var(--pl-ink);
+  cursor: pointer;
+  font-size: .85rem;
+  padding: .25rem .4rem;
+  line-height: 1;
+}
+
+.pl-error {
+  color: var(--danger);
+  font-size: .9rem;
+  margin: .75rem 0;
+}
+
+.pl-section {
+  margin: 2.25rem 0 .75rem;
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--pl-ink);
+  letter-spacing: .04em;
+}
+
+.pl-empty {
+  color: var(--pl-ink);
+  font-size: .9rem;
+  margin: 0;
+}
+
+/* ── Totals ── */
+
+.pl-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: 1px;
+  margin-top: 1.5rem;
+  background: var(--pl-hair);
+  border: 1px solid var(--pl-hair);
+  border-radius: var(--radius, 8px);
+  overflow: hidden;
+}
+
+.pl-stat {
+  background: var(--surface);
+  padding: .9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+}
+
+.pl-stat-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  /* Figures line up column to column when they are the same width. */
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.pl-stat-label {
+  font-size: .76rem;
+  color: var(--pl-ink);
+}
+
+.pl-stat-off .pl-stat-value { color: var(--pl-off); }
+
+/* ── One company ── */
+
+.pl-company {
+  border: 1px solid var(--pl-hair);
+  border-radius: var(--radius, 8px);
+  padding: 1rem 1.1rem;
+  margin-bottom: .75rem;
+  background: var(--surface);
+}
+
+/* A suspended company is marked down the edge rather than tinted all
+   over: the figures still need to be readable, and a wash over the whole
+   card makes every number look like a warning. */
+.pl-company.is-suspended {
+  border-left: 3px solid var(--pl-off);
+}
+
+.pl-company-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pl-company-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.pl-company-meta {
+  margin: .2rem 0 0;
+  font-size: .8rem;
+  color: var(--pl-ink);
+}
+
+.pl-company-meta code {
+  font-size: .78rem;
+  padding: .05rem .3rem;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.pl-tag {
+  font-size: .68rem;
+  font-weight: 600;
+  letter-spacing: .03em;
+  padding: .15rem .45rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--pl-ink);
+}
+
+.pl-tag-off {
+  background: color-mix(in srgb, var(--pl-off) 16%, transparent);
+  color: var(--pl-off);
+}
+
+.pl-company-actions {
+  display: flex;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+
+.pl-danger-link:not(:disabled) { color: var(--pl-off); }
+
+.pl-suspend-note {
+  margin: .6rem 0 0;
+  font-size: .85rem;
+  color: var(--pl-off);
+}
+
+/* ── Figures ── */
+
+.pl-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem 1.4rem;
+  margin: .9rem 0 0;
+}
+
+.pl-figures > div {
+  display: flex;
+  align-items: baseline;
+  gap: .4rem;
+}
+
+/* Separates the three groups — people, tickets, recency — without
+   drawing three sub-headings for nine numbers. */
+.pl-figures-gap { margin-left: auto; }
+
+@media (max-width: 640px) {
+  .pl-figures-gap { margin-left: 0; }
+}
+
+.pl-figures dt {
+  font-size: .76rem;
+  color: var(--pl-ink);
+}
+
+.pl-figures dd {
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Audit ── */
+
+.pl-audit {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--pl-hair);
+}
+
+.pl-audit li {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: .1rem .9rem;
+  padding: .65rem 0;
+  border-bottom: 1px solid var(--pl-hair);
+  font-size: .88rem;
+}
+
+.pl-audit-when {
+  grid-row: span 2;
+  color: var(--pl-ink);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-audit-what em {
+  color: var(--pl-ink);
+  font-style: normal;
+}
+
+.pl-audit-why {
+  color: var(--pl-ink);
+  font-size: .84rem;
+}
+
+@media (max-width: 560px) {
+  .pl-audit li { grid-template-columns: 1fr; }
+  .pl-audit-when { grid-row: auto; }
+}
+
+/* ── Confirmation dialog ── */
+
+.pl-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, #000 55%, transparent);
+}
+
+.pl-dialog {
+  width: min(32rem, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--pl-hair);
+  border-radius: calc(var(--radius, 8px) * 1.5);
+  padding: 1.25rem;
+  box-shadow: var(--shadow-md, 0 12px 32px rgba(0, 0, 0, .3));
+}
+
+.pl-dialog h2 {
+  margin: 0 0 .5rem;
+  font-size: 1.15rem;
+}
+
+.pl-dialog-body {
+  margin: 0 0 1rem;
+  font-size: .9rem;
+  line-height: 1.55;
+  color: var(--pl-ink);
+}
+
+.pl-field {
+  display: block;
+  margin-bottom: .9rem;
+}
+
+.pl-field > span {
+  display: block;
+  font-size: .82rem;
+  margin-bottom: .3rem;
+}
+
+.pl-field code {
+  padding: .05rem .3rem;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.pl-field input,
+.pl-field textarea {
+  width: 100%;
+  padding: .5rem .6rem;
+  font: inherit;
+  font-size: .9rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--pl-hair);
+  border-radius: var(--radius, 8px);
+  resize: vertical;
+}
+
+.pl-hint {
+  display: block;
+  margin-top: .25rem;
+  font-size: .76rem;
+  color: var(--pl-ink);
+}
+
+.pl-hint-short { color: var(--pl-off); }
+
+.pl-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: .5rem;
+  margin-top: .25rem;
+}
+
+.pl-plan-choice {
+  display: flex;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+
+.pl-plan-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .35rem .7rem;
+  border: 1px solid var(--pl-hair);
+  border-radius: 999px;
+  font-size: .85rem;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+
+.pl-plan-choice label.is-on {
+  border-color: var(--primary);
+  background: var(--accent-tint);
+  color: var(--text);
+}
+
+
+/* ── The way in ───────────────────────────────────────────────────
+ *
+ * Two controls, one route, exactly one of them visible at a time — the
+ * same arrangement the "＋ Get help" button and its menu entry already
+ * use. Both rules live here rather than in styles.css so this feature is
+ * one file plus its imports, and removing it removes all of it.
+ */
+
+/* Toolbar: a mark, not a word. The bar is full at 1280px with the links,
+   the call to action and the account block; an eighth label overflows. */
+.navbar-console {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: var(--surface-2);
+  color: var(--primary);
+  font-size: .72rem;
+  line-height: 1;
+  text-decoration: none;
+  flex: 0 0 auto;
+}
+
+.navbar-console:hover {
+  border-color: var(--primary);
+  background: var(--accent-tint);
+}
+
+/* Menu entry, spelled out. */
+.nav-link-console { color: var(--primary); }
+
+@media (max-width: 1024px) {
+  .navbar-console { display: none; }
+}
+
+@media (min-width: 1025px) {
+  .nav-link-console { display: none; }
+}
+
+@media (max-width: 560px) {
+  /* Wrapped, space-between pushes Refresh into the middle of its own
+     line. Left-align once the header stacks. */
+  .pl-head { justify-content: flex-start; gap: .5rem; }
+  .pl-company-actions { width: 100%; }
+}

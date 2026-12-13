@@ -11,7 +11,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from database import get_db, set_current_org
-from models import UserDB
+from models import OrganizationDB, UserDB
 
 # ── Secret key ──────────────────────────────────────────────────── #
 # Previously this fell back to a fresh random key on every start, which
@@ -189,6 +189,35 @@ def get_current_user(
     if user.org_id != org_id:
         raise exc
 
+    # A suspended company stops working for everyone in it, immediately —
+    # not when their token happens to expire. Suspension is an access
+    # decision, and a decision that takes up to a token lifetime to apply is
+    # not really a decision.
+    #
+    # This costs one primary-key lookup on every authenticated request.
+    # Accepted deliberately: the alternative is putting suspension in the
+    # JWT, which would make it stale by construction and reintroduce exactly
+    # the delay the check exists to avoid.
+    #
+    # Platform owners are exempt. Otherwise suspending the company an owner
+    # happens to belong to would lock them out of the console that is the
+    # only way to reverse it.
+    if not user.is_platform_owner:
+        org = db.query(OrganizationDB).filter(
+            OrganizationDB.id == user.org_id).first()
+        if org is not None and org.is_suspended:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "company_suspended",
+                    # Deliberately no reason. The reason is a note between
+                    # whoever runs the platform and whoever pays the bill;
+                    # it is not for every requester who tries to sign in.
+                    "message": "This company's access to Tech Help has been "
+                               "suspended. Please contact your administrator.",
+                },
+            )
+
     # Every authenticated route in the application resolves through this
     # dependency, so one check here closes all of them at once rather than
     # relying on 40-odd routes each remembering to ask. The frontend shows
@@ -225,4 +254,24 @@ def require_admin(current_user: UserDB = Depends(get_current_user)) -> UserDB:
     """Dependency for admin-only routes."""
     if current_user.role != "Both":
         raise HTTPException(status_code=403, detail="Admin access required")
+    return current_user
+
+
+def require_platform_owner(
+    current_user: UserDB = Depends(get_current_user),
+) -> UserDB:
+    """Dependency for the platform console.
+
+    Note what this does NOT consult: `role`. An owner is not a super-admin
+    — the two are orthogonal. A company admin with `role == "Both"` has no
+    console access, and an owner has no extra authority inside any
+    customer's company; they are whatever their role says they are there.
+
+    The 404 is not a mistake. An account that is not an owner is told the
+    route does not exist rather than that it exists and is forbidden,
+    because the existence of a cross-company console is itself worth not
+    advertising to a customer's admin.
+    """
+    if not current_user.is_platform_owner:
+        raise HTTPException(status_code=404, detail="Not Found")
     return current_user

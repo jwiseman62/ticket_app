@@ -61,6 +61,18 @@ export default function Navbar() {
             {user.name} · Profile
           </Link>
 
+          {/* Mirrors the ◆ control in the toolbar, which is hidden once the
+              bar collapses. Owners only. */}
+          {user.platformOwner && (
+            <Link
+              to="/platform"
+              className={`nav-link nav-link-console ${location.pathname === '/platform' ? 'active' : ''}`}
+              onClick={() => setOpen(false)}
+            >
+              ◆ Platform console
+            </Link>
+          )}
+
           {/* The "＋ Get help" button in the right-hand cluster is hidden
               once the bar collapses, so the action moves into the menu
               rather than disappearing. CSS shows exactly one of the two. */}
@@ -97,6 +109,21 @@ export default function Navbar() {
         >
           {isDark ? '☀️' : '🌙'}
         </button>
+
+        {/* The console gets a mark rather than a word. Seven nav links, a
+            call to action and the account block already fill the bar at
+            1280px; an eighth label does not fit at any width people
+            actually use. Icon-only here, spelled out in the menu. */}
+        {user?.platformOwner && (
+          <Link
+            to="/platform"
+            className="navbar-console"
+            title="Platform console"
+            aria-label="Platform console"
+          >
+            ◆
+          </Link>
+        )}
 
         {user && (
           <>

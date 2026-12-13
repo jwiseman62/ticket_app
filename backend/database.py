@@ -131,6 +131,19 @@ _USER_COLUMNS = {
     # migrate(): people mid-way through using the app should not be handed a
     # "welcome, here's how this works" tour.
     "onboarded_at":      "VARCHAR DEFAULT ''",
+    # Platform ownership. A string rather than a boolean on purpose: there
+    # is no boolean anywhere in this schema, and adding the first one would
+    # mean the ALTER TABLE below needs a different default per dialect
+    # (`DEFAULT 0` is a type error on Postgres, `DEFAULT FALSE` on older
+    # SQLite). A timestamp costs nothing and records when access was given.
+    "platform_owner_since": "VARCHAR DEFAULT ''",
+}
+
+# The organizations table is not tenant scoped, so it is absent from
+# _TENANT_TABLES and needs its own entry here.
+_ORGANIZATION_COLUMNS = {
+    "suspended_at":     "VARCHAR DEFAULT ''",
+    "suspended_reason": "VARCHAR DEFAULT ''",
 }
 
 _ATTACHMENT_COLUMNS = {
@@ -357,6 +370,7 @@ def migrate() -> None:
         ("tickets",       _TICKET_COLUMNS),
         ("conversations", _CONVERSATION_COLUMNS),
         ("users",       _USER_COLUMNS),
+        ("organizations", _ORGANIZATION_COLUMNS),
         ("attachments", _ATTACHMENT_COLUMNS),
         *((t, _ORG_COLUMN) for t in _TENANT_TABLES),
     ):

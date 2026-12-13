@@ -25,6 +25,7 @@ import NewTicket     from './pages/NewTicket.jsx'
 import Profile       from './pages/Profile.jsx'
 import Redeem        from './pages/Redeem.jsx'
 import Admin         from './pages/Admin.jsx'
+import PlatformConsole from './pages/PlatformConsole.jsx'
 
 // Public pages — always accessible, Navbar shown
 function PublicLayout({ children }) {
@@ -66,6 +67,35 @@ function AdminLayout({ children }) {
   const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
   if (user.role !== 'Both') return <Navigate to="/" replace />
+  return (
+    <div className="app-shell">
+      <Navbar />
+      <div className="page-content">{children}</div>
+    </div>
+  )
+}
+
+/**
+ * The vendor's console. Not AdminLayout with an extra condition: being a
+ * company admin and running the platform are different things, and
+ * collapsing them into one wrapper is how an admin of some customer
+ * eventually ends up one boolean away from everyone's data.
+ *
+ * A non-owner is sent to NotFound rather than redirected home, matching
+ * what the API does — the route answers the same way whether or not it
+ * exists for you.
+ */
+function PlatformLayout({ children }) {
+  const { user } = useAuth()
+  if (!user) return <Navigate to="/login" replace />
+  if (!user.platformOwner) {
+    return (
+      <div className="app-shell">
+        <Navbar />
+        <div className="page-content"><NotFound /></div>
+      </div>
+    )
+  }
   return (
     <div className="app-shell">
       <Navbar />
@@ -141,6 +171,7 @@ function AppRoutes() {
           itself handles the "please sign in first" case. */}
       <Route path="/redeem"    element={<Redeem />} />
       <Route path="/admin"     element={<AdminLayout><Admin /></AdminLayout>} />
+      <Route path="/platform"  element={<PlatformLayout><PlatformConsole /></PlatformLayout>} />
 
       {/* No route matched.
 

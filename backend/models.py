@@ -88,6 +88,22 @@ class OrganizationDB(Base):
     plan:       Mapped[str] = mapped_column(String, default="starter")
     created_at: Mapped[str] = mapped_column(String, default="")
 
+    # ── Suspension ──
+    # Set by a platform owner when a company's access is cut off — unpaid
+    # invoice, abuse, a customer winding down. A timestamp rather than a
+    # boolean for the same reason as every other state in this schema: the
+    # column answers "when" as well as "whether", and there is no second
+    # column to disagree with it. Empty means active.
+    suspended_at:     Mapped[str] = mapped_column(String, default="")
+    # Shown to the owner in the console, never to the customer — the people
+    # signing in are told their access is suspended, not why, because the
+    # reason is a note between the vendor and whoever pays the bill.
+    suspended_reason: Mapped[str] = mapped_column(String, default="")
+
+    @property
+    def is_suspended(self) -> bool:
+        return bool(str(self.suspended_at or ""))
+
 
 class UserDB(TenantMixin, Base):
     __tablename__ = "users"
@@ -132,6 +148,24 @@ class UserDB(TenantMixin, Base):
     # survives a new device and a cleared cache — the tour reappearing every
     # time someone signs in on their phone would be worse than not having one.
     onboarded_at:      Mapped[str] = mapped_column(String, default="")
+
+    # ── Platform ownership ──
+    # Whoever runs Tech Help, as opposed to whoever uses it. Deliberately a
+    # separate column rather than a fourth value of `role`: role is compared
+    # against "Requester" / "Technician" / "Both" in dozens of places across
+    # the backend and the frontend, and a new value would change the meaning
+    # of every one of those comparisons at once. This column adds a
+    # capability without altering what any existing check means, so an owner
+    # is still an ordinary member of their own company for everyday work and
+    # only the console asks about this field.
+    #
+    # Empty means not an owner. Granted by manage.py; never by registration,
+    # never by an API call, and never by the demo seed.
+    platform_owner_since: Mapped[str] = mapped_column(String, default="")
+
+    @property
+    def is_platform_owner(self) -> bool:
+        return bool(str(self.platform_owner_since or ""))
 
     # ── Descriptive only ──
     # Where a technician sits on the team: Level 1-3 or Manager. Nothing in
@@ -376,6 +410,49 @@ class SalesEnquiryDB(Base):
     # row carries when and by whom without a second audit table.
     handled_at:    Mapped[str] = mapped_column(String, default="")
     handled_by:    Mapped[str] = mapped_column(String, default="")
+
+
+class PlatformAuditDB(Base):
+    """Every change a platform owner makes to a customer company.
+
+    THE THIRD TABLE THAT IS NOT TENANT SCOPED, and the only one whose whole
+    purpose is to record actions that crossed between companies. Scoping it
+    to a tenant would be self-defeating: the row exists precisely because
+    someone reached outside their own company, and the customer whose
+    company was acted upon is not the party the record is kept for.
+
+    Written on every write the console performs. Reads are not logged,
+    because the console cannot read anything private — it is restricted to
+    counts and company metadata, and a log of "the owner looked at a number
+    of tickets" would be noise that makes the real entries harder to find.
+    If the console is ever extended to open a customer's content, that
+    decision and a read-logging rule belong in the same commit.
+
+    Nothing deletes from this table. The console offers no way to, and that
+    is deliberate — a tamper-proof-ish record is worth more than a tidy one.
+    """
+    __tablename__ = "platform_audit"
+
+    id:         Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+
+    at:         Mapped[str] = mapped_column(String, default="", index=True)
+    # Stored as text, not a foreign key to users.id. The record has to
+    # outlive the account: if the owner's row is ever removed, "who did
+    # this" must not become NULL.
+    actor:      Mapped[str] = mapped_column(String, default="", index=True)
+
+    action:     Mapped[str] = mapped_column(String, default="")
+    # Which company was acted upon. Same reasoning — id for correlation,
+    # name captured at the time so the entry still reads correctly after a
+    # rename or a deletion.
+    org_id:     Mapped[int] = mapped_column(Integer, default=0, index=True)
+    org_name:   Mapped[str] = mapped_column(String, default="")
+
+    # Free text from the owner. Required by the endpoints: an unexplained
+    # suspension is the thing this table exists to prevent.
+    reason:     Mapped[str] = mapped_column(Text, default="")
+    # Before/after for the field that changed, as plain text.
+    detail:     Mapped[str] = mapped_column(Text, default="")
 
 
 # ══════════════════════ Pydantic schemas ══════════════════════ #
@@ -975,3 +1052,96 @@ class SalesEnquiryOut(BaseModel):
     created_at: str
     handled_at: str
     handled_by: str
+
+
+# ── Platform console ── #
+#
+# Note what these do NOT carry: no ticket titles, no descriptions, no
+# comments, no messages, no email addresses of a customer's staff. The
+# console answers "how is this company doing" with counts and dates, and
+# cannot answer "what is in their tickets" at all — not because the UI
+# omits it, but because the serialiser has nowhere to put it. That is the
+# difference between a policy and a guarantee.
+
+class PlatformCompanyOut(BaseModel):
+    """One customer company, as the owner's console sees it."""
+    id: int
+    name: str
+    slug: str
+    plan: str
+    created_at: str
+
+    suspended_at: str
+    suspended_reason: str
+
+    # Headcount by role.
+    users_total: int
+    admins: int
+    technicians: int
+    requesters: int
+
+    # Workload by status. Counts only.
+    tickets_total: int
+    tickets_open: int
+    tickets_in_progress: int
+    tickets_closed: int
+
+    # The most recent ticket activity in the company, as a timestamp. Lets
+    # the console show "quiet for three months" without reading anything.
+    last_activity: str
+
+
+class PlatformOverviewOut(BaseModel):
+    """Totals across every company."""
+    companies: int
+    companies_suspended: int
+    users: int
+    tickets: int
+    tickets_open: int
+    by_plan: Dict[str, int]
+
+
+class PlatformAuditOut(BaseModel):
+    id: int
+    at: str
+    actor: str
+    action: str
+    org_id: int
+    org_name: str
+    reason: str
+    detail: str
+
+
+class CompanySuspend(BaseModel):
+    """Suspending or reactivating a company. The reason is not optional."""
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v: str) -> str:
+        v = (v or "").strip()
+        if len(v) < 8:
+            raise ValueError(
+                "Give a reason of at least 8 characters — it goes in the "
+                "audit record and is the only account of why this happened.")
+        if len(v) > 500:
+            raise ValueError("Keep the reason under 500 characters.")
+        return v
+
+
+class CompanyPlanChange(BaseModel):
+    plan: str
+    reason: str
+
+    @field_validator("plan")
+    @classmethod
+    def _plan(cls, v: str) -> str:
+        return _validate_plan(v)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v: str) -> str:
+        v = (v or "").strip()
+        if len(v) < 8:
+            raise ValueError("Give a reason of at least 8 characters.")
+        return v[:500]

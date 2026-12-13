@@ -42,6 +42,12 @@ export function AuthProvider({ children }) {
       // an older stored session doesn't suddenly get a tutorial.
       onboarded: data.onboarded !== false,
       foundedCompany: data.founded_company === true,
+      // Whether this account runs the platform, as opposed to using it.
+      // Decides whether the console link is drawn — nothing more. Every
+      // console request is authorised server-side against the database,
+      // so editing this in localStorage gets you a link to a page that
+      // returns 404.
+      platformOwner: data.platform_owner === true,
       // Older tokens and any response that predates this field are treated
       // as "unknown, assume fine" — the mount check below corrects it.
       termsRequired: data.terms_required === true,
