@@ -54,6 +54,7 @@ from models import (
     OrganizationDB,
     PlatformAuditDB, PlatformAuditOut, PlatformCompanyOut, PlatformOverviewOut,
     CompanySuspend, CompanyPlanChange,
+    ForgotPasswordRequest, ResetPasswordRequest, ForgotUsernameRequest,
 )
 from seed_articles import SEED_ARTICLES
 
@@ -753,6 +754,11 @@ def login(form: OAuth2PasswordRequestForm = Depends(),
             detail={
                 "code": "verification_required",
                 "username": user.name,
+                # Handed back so the client can return it with the code.
+                # The verify endpoint needs a company and the person has
+                # already typed one; making them type it twice is how a
+                # two-field form becomes a support ticket.
+                "company": org.name,
                 "email_hint": masked,
                 "message": f"We sent a 6-digit code to {masked}.",
             },
@@ -801,6 +807,17 @@ def verify_email(body: VerifyRequest, db: Session = Depends(get_db)):
         detail="That code isn't right, or it has expired. Request a new one.",
     )
 
+    # The company has to be bound before any query touches UserDB, exactly
+    # as /auth/login does. Without it the session has no company and the
+    # listener in database.py raises — this endpoint returned a 500 to
+    # every caller. An unknown company folds into the same vague failure
+    # as a wrong code, so this cannot be used to discover which companies
+    # exist either.
+    org = find_org(db, body.company)
+    if not org:
+        raise invalid
+    set_current_org(db, org.id)
+
     user = db.query(UserDB).filter(UserDB.name == body.username).first()
     if not user or not str(user.verify_code_hash or ""):
         raise invalid
@@ -839,10 +856,277 @@ def resend_verification_code(body: ResendCodeRequest, db: Session = Depends(get_
     Always reports success, whether or not the username exists, so this
     can't be used to enumerate accounts.
     """
+    sent = {"ok": True,
+            "message": "If that account needs a code, one is on its way."}
+
+    org = find_org(db, body.company)
+    if not org:
+        # Same answer as an unknown username: this endpoint tells the
+        # caller nothing it did not already know.
+        return sent
+    set_current_org(db, org.id)
+
     user = db.query(UserDB).filter(UserDB.name == body.username).first()
     if user and user_needs_verification(user):
         issue_verification_code(db, user)
-    return {"ok": True, "message": "If that account needs a code, one is on its way."}
+    return sent
+
+
+# ═══════════════════ ACCOUNT RECOVERY ═══════════════════ #
+#
+# Two problems, one email address. "I forgot my password" needs a company
+# and a username; "I forgot my username" has neither, only the address.
+#
+# Three rules run through everything below.
+#
+# 1. Bind the company before touching the users table. Usernames are
+#    unique per company, so an unscoped lookup is both ambiguous and —
+#    because of the fail-closed listener — an outright 500. That is
+#    exactly the bug these endpoints were written to avoid repeating.
+#
+# 2. Answer the same way whether or not the account exists. A recovery
+#    form that says "no such user" is an account enumerator with a
+#    helpful error message, and on a multi-tenant application it also
+#    reveals which companies have which staff.
+#
+# 3. Never touch a demo account. Anyone could reset demo.admin and the
+#    public demo would be gone for everybody until it was reseeded.
+
+RESET_CODE_TTL_MINUTES = int(os.environ.get("RESET_CODE_TTL_MINUTES", "20"))
+RESET_MAX_ATTEMPTS = int(os.environ.get("RESET_MAX_ATTEMPTS", "5"))
+
+# Per-client throttles. In memory, like the sales-enquiry limiter: one
+# process, and losing the counters on restart is an acceptable price for
+# not adding a table to defend a form nobody is attacking yet.
+RECOVERY_WINDOW_MINUTES = 60
+RECOVERY_MAX_PER_WINDOW = 5
+_recovery_attempts: dict = {}
+
+
+def _recovery_throttled(request: Request) -> bool:
+    now = utc_now()
+    key = _client_key(request)
+    recent = [
+        t for t in _recovery_attempts.get(key, [])
+        if (now - t).total_seconds() < RECOVERY_WINDOW_MINUTES * 60
+    ]
+    if len(recent) >= RECOVERY_MAX_PER_WINDOW:
+        _recovery_attempts[key] = recent
+        return True
+    recent.append(now)
+    _recovery_attempts[key] = recent
+    return False
+
+
+def _recoverable(user: UserDB) -> bool:
+    """Whether this account may be recovered by email at all."""
+    if not user:
+        return False
+    if DEMO_MODE and str(user.name or "").startswith("demo."):
+        return False
+    return bool(str(user.email or "").strip())
+
+
+@app.get("/auth/recovery")
+def recovery_options():
+    """Whether self-service recovery can work here.
+
+    A system property, not an account one, so it discloses nothing. The
+    sign-in page asks before offering a link that would go nowhere:
+    without a mail provider configured, the honest answer is "ask your
+    administrator", and saying so up front beats a form that accepts an
+    address and silently does nothing.
+    """
+    return {"email": email_configured()}
+
+
+def issue_reset_code(db: Session, user: UserDB) -> str:
+    """Generate, store and email a reset code. Returns it, for tests."""
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    user.reset_code_hash = _hash_code(code)
+    user.reset_expires_at = (
+        utc_now() + timedelta(minutes=RESET_CODE_TTL_MINUTES)
+    ).isoformat(timespec="seconds")
+    user.reset_attempts = 0
+    db.commit()
+
+    send_notification(
+        subject=f"Your Tech Help password reset code: {code}",
+        body=(
+            f"Hi {user.name},\n\n"
+            f"Your password reset code is {code}\n\n"
+            f"It expires in {RESET_CODE_TTL_MINUTES} minutes.\n\n"
+            f"If you didn't ask to reset your password, you can ignore "
+            f"this message — your password has not been changed.\n"
+        ),
+        to=[user.email],
+    )
+    return code
+
+
+@app.post("/auth/forgot-password")
+def forgot_password(body: ForgotPasswordRequest, request: Request,
+                    db: Session = Depends(get_db)):
+    """Send a reset code. Always reports the same thing."""
+    sent = {
+        "ok": True,
+        "message": "If that account exists and has an email address, a "
+                   "code is on its way.",
+    }
+
+    if _recovery_throttled(request):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many recovery requests. Try again in an hour.",
+        )
+
+    if not email_configured():
+        # Nothing can be sent, so nothing is promised. This is about the
+        # deployment, not the account, so it is safe to be specific.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset by email isn't available on this "
+                   "deployment. Ask an administrator to set a new password "
+                   "for you.",
+        )
+
+    org = find_org(db, body.company)
+    if not org:
+        return sent
+    set_current_org(db, org.id)
+
+    user = db.query(UserDB).filter(UserDB.name == body.username).first()
+    if _recoverable(user):
+        issue_reset_code(db, user)
+    return sent
+
+
+@app.post("/auth/reset-password")
+def reset_password(body: ResetPasswordRequest, db: Session = Depends(get_db)):
+    """Exchange a code for a new password.
+
+    Does not sign the person in. Tokens already issued for this account
+    stay valid until they expire — there is no session store to revoke
+    them against — so a reset is not a way to evict somebody who has the
+    password. Worth knowing; worth fixing with a password_changed_at
+    claim check if this ever holds real data.
+    """
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="That code isn't right, or it has expired. Request a new one.",
+    )
+
+    org = find_org(db, body.company)
+    if not org:
+        raise invalid
+    set_current_org(db, org.id)
+
+    user = db.query(UserDB).filter(UserDB.name == body.username).first()
+    if not user or not str(user.reset_code_hash or ""):
+        raise invalid
+    if not _recoverable(user):
+        raise invalid
+
+    if int(user.reset_attempts or 0) >= RESET_MAX_ATTEMPTS:
+        user.reset_code_hash = ""
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many incorrect codes. Request a new one.",
+        )
+
+    expires = str(user.reset_expires_at or "")
+    if not expires or expires < utc_now_iso():
+        raise invalid
+
+    if not secrets.compare_digest(_hash_code(body.code),
+                                  str(user.reset_code_hash)):
+        user.reset_attempts = int(user.reset_attempts or 0) + 1
+        db.commit()
+        raise invalid
+
+    user.password_hash = hash_password(body.new_password)
+    user.reset_code_hash = ""
+    user.reset_expires_at = ""
+    user.reset_attempts = 0
+    # Someone who proved control of the mailbox has demonstrated the one
+    # thing verification asks for, so clearing that hurdle too is right
+    # rather than generous.
+    if not str(user.email_verified_at or ""):
+        user.email_verified_at = utc_now_iso()
+    # A locked-out account that has just been recovered should not still
+    # be locked out.
+    clear_failed_logins(db, user)
+    db.commit()
+
+    return {"ok": True, "message": "Password changed. You can sign in now."}
+
+
+@app.post("/auth/forgot-username")
+def forgot_username(body: ForgotUsernameRequest, request: Request,
+                    db: Session = Depends(get_db)):
+    """Email somebody the account names tied to their address.
+
+    The one endpoint here that reads across companies, because an email
+    address is not owned by a company and the person cannot tell us which
+    one they meant — that is the thing they have forgotten. So the read
+    goes through cross_org with a stated reason.
+
+    Nothing is returned in the response. The list goes to the address
+    itself and only there, which is what makes the cross-company read
+    safe: the caller learns nothing they could not learn by owning that
+    mailbox.
+    """
+    sent = {
+        "ok": True,
+        "message": "If we have an account for that address, the details "
+                   "are on their way.",
+    }
+
+    if _recovery_throttled(request):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many recovery requests. Try again in an hour.",
+        )
+
+    if not email_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Username lookup by email isn't available on this "
+                   "deployment. Ask an administrator.",
+        )
+
+    address = (body.email or "").strip().lower()
+    if "@" not in address:
+        return sent
+
+    with cross_org(db, "account recovery: an email address is not owned by "
+                       "any one company, and which company the person "
+                       "belongs to is what they have forgotten"):
+        matches = [
+            u for u in db.query(UserDB).order_by(UserDB.id).all()
+            if str(u.email or "").strip().lower() == address
+            and _recoverable(u)
+        ]
+        orgs = {o.id: o.name for o in db.query(OrganizationDB).all()}
+
+    if not matches:
+        return sent
+
+    lines = [f"  {u.name}   ({orgs.get(u.org_id, 'unknown company')})"
+             for u in matches]
+    send_notification(
+        subject="Your Tech Help sign-in details",
+        body=(
+            "You asked which accounts are registered to this address.\n\n"
+            + "\n".join(lines)
+            + "\n\nSign in with the company name and the username.\n\n"
+              "If you didn't ask for this, you can ignore it — nothing has "
+              "changed.\n"
+        ),
+        to=[address],
+    )
+    return sent
 
 
 @app.get("/auth/me", response_model=UserOut)

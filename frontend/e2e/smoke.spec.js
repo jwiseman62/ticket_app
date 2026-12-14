@@ -179,3 +179,30 @@ test('the navbar does not overlap itself at laptop widths', async ({ page }) => 
       .toBeGreaterThanOrEqual(0)
   }
 })
+
+// Recovery is reachable without signing in, and says something useful
+// even on a deployment with no mail provider — which is how the demo
+// runs, so this is the state a visitor actually meets.
+test('account recovery is reachable from the sign-in page', async ({ page }) => {
+  await page.goto('/login')
+  await page.waitForLoadState('networkidle')
+
+  for (const [href, heading] of [
+    ['/forgot-password', /reset your password/i],
+    ['/forgot-username', /find your username/i],
+  ]) {
+    await page.goto('/login')
+    await page.waitForLoadState('networkidle')
+
+    const link = page.locator(`a[href="${href}"]`).first()
+    await expect(link, `no link to ${href} on the sign-in page`).toBeVisible()
+    await link.click()
+
+    await expect(page).toHaveURL(new RegExp(href))
+    await expect(page.locator('h1')).toHaveText(heading)
+    // Either a form to fill in, or an explanation of why there isn't one.
+    const usable = await page.locator('form, .alert-warn').count()
+    expect(usable, 'the page offers neither a form nor an explanation')
+      .toBeGreaterThan(0)
+  }
+})

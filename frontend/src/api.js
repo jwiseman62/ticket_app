@@ -305,16 +305,20 @@ export const closeConversation = (conversationId) =>
 
 // ── Email verification ────────────────────────────────────────────── //
 
-export const verifyCode = (username, code) =>
+// The company travels with both of these. Usernames are unique per
+// company, not globally, so without it the server cannot tell which
+// account a code belongs to — and, because it binds the company before
+// touching the users table, could not look one up at all.
+export const verifyCode = (company, username, code) =>
   request('/auth/verify', {
     method: 'POST',
-    body: JSON.stringify({ username, code }),
+    body: JSON.stringify({ company, username, code }),
   })
 
-export const resendCode = (username) =>
+export const resendCode = (company, username) =>
   request('/auth/resend-code', {
     method: 'POST',
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ company, username }),
   })
 
 // ── Announcements ─────────────────────────────────────────────────── //
@@ -494,3 +498,35 @@ export const deleteCompany = (id, confirmSlug, reason) =>
   request(`/platform/companies/${id}`,
           { method: 'DELETE',
             body: JSON.stringify({ confirm_slug: confirmSlug, reason }) })
+
+
+/* ── Account recovery ─────────────────────────────────────────────────
+ *
+ * The company travels with the password calls for the same reason it
+ * does with sign-in: a username identifies somebody only within one
+ * company. Username lookup is the exception — not knowing the company
+ * is the problem being solved — so it takes an address and nothing
+ * else, and answers into the mailbox rather than into the response. */
+
+/** Whether this deployment can send mail at all. */
+export const recoveryOptions = () => request('/auth/recovery')
+
+export const forgotPassword = (company, username) =>
+  request('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ company, username }),
+  })
+
+export const resetPassword = (company, username, code, newPassword) =>
+  request('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({
+      company, username, code, new_password: newPassword,
+    }),
+  })
+
+export const forgotUsername = (email) =>
+  request('/auth/forgot-username', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })

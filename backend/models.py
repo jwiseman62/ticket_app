@@ -132,6 +132,19 @@ class UserDB(TenantMixin, Base):
     verify_code_hash:  Mapped[str] = mapped_column(String, default="")
     verify_expires_at: Mapped[str] = mapped_column(String, default="")
     verify_attempts:   Mapped[int] = mapped_column(Integer, default=0)
+
+    # ── Password reset ──
+    # Deliberately NOT reusing the verify_* columns above. They look
+    # interchangeable — both hold a hashed six-digit code with an expiry
+    # and an attempt count — but the two challenges can be live at the
+    # same time: an unverified account asking to reset its password gets
+    # a verification code and a reset code within seconds of each other.
+    # Sharing the columns means whichever is issued second silently
+    # destroys the first, and the person is told their code is wrong when
+    # it is simply gone.
+    reset_code_hash:   Mapped[str] = mapped_column(String, default="")
+    reset_expires_at:  Mapped[str] = mapped_column(String, default="")
+    reset_attempts:    Mapped[int] = mapped_column(Integer, default=0)
     # Drives the "hasn't signed in for 30+ days" re-check.
     last_login:        Mapped[str] = mapped_column(String, default="")
 
@@ -641,6 +654,12 @@ class ConversationOut(BaseModel):
 
 
 class VerifyRequest(BaseModel):
+    # Usernames are unique per company, not globally, so a code cannot be
+    # redeemed without saying which company it belongs to. Without this
+    # the lookup matched whichever row came first — and, because the
+    # session had no company bound, raised TenancyError before it even
+    # got that far.
+    company: str
     username: str
     code: str
 
@@ -654,7 +673,42 @@ class VerifyRequest(BaseModel):
 
 
 class ResendCodeRequest(BaseModel):
+    company: str
     username: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Ask for a reset code."""
+    company: str
+    username: str
+
+
+class ResetPasswordRequest(BaseModel):
+    company: str
+    username: str
+    code: str
+    new_password: str
+
+    @field_validator("code")
+    @classmethod
+    def _six_digits(cls, v: str) -> str:
+        v = (v or "").strip().replace(" ", "")
+        if not (len(v) == 6 and v.isdigit()):
+            raise ValueError("The code is six digits.")
+        return v
+
+    @field_validator("new_password")
+    @classmethod
+    def _long_enough(cls, v: str) -> str:
+        if len(v or "") < MIN_PASSWORD_LENGTH:
+            raise ValueError(
+                f"Use at least {MIN_PASSWORD_LENGTH} characters.")
+        return v
+
+
+class ForgotUsernameRequest(BaseModel):
+    """The only thing the person still has is an email address."""
+    email: str
 
 
 VALID_ANNOUNCEMENT_LEVELS = ("info", "warning", "critical")

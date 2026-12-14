@@ -70,7 +70,8 @@ export default function Login() {
     setError('')
     setLoading(true)
     try {
-      const data = await api.verifyCode(challenge.username, code.trim())
+      const data = await api.verifyCode(
+        challenge.company || company, challenge.username, code.trim())
       adoptSession(data)   // AuthLayout takes it from here
     } catch (err) {
       setError(err.message)
@@ -82,7 +83,7 @@ export default function Login() {
   async function handleResend() {
     setError('')
     try {
-      await api.resendCode(challenge.username)
+      await api.resendCode(challenge.company || company, challenge.username)
       setResent(true)
       setTimeout(() => setResent(false), 4000)
     } catch (err) {
@@ -239,6 +240,12 @@ export default function Login() {
 
         </>
         )}
+
+        <p className="auth-footer">
+          <Link to="/forgot-password">Forgotten your password?</Link>
+          &nbsp;·&nbsp;
+          <Link to="/forgot-username">Forgotten your username?</Link>
+        </p>
 
         <p className="auth-footer">
           No account? <Link to="/register">Register</Link>

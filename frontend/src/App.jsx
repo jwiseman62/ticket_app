@@ -26,6 +26,8 @@ import Profile       from './pages/Profile.jsx'
 import Redeem        from './pages/Redeem.jsx'
 import Admin         from './pages/Admin.jsx'
 import PlatformConsole from './pages/PlatformConsole.jsx'
+import ForgotPassword  from './pages/ForgotPassword.jsx'
+import ForgotUsername  from './pages/ForgotUsername.jsx'
 
 // Public pages — always accessible, Navbar shown
 function PublicLayout({ children }) {
@@ -155,6 +157,8 @@ function AppRoutes() {
       {/* Auth */}
       <Route path="/login"     element={<AuthLayout><Login /></AuthLayout>} />
       <Route path="/register"  element={<AuthLayout><Register /></AuthLayout>} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/forgot-username" element={<ForgotUsername />} />
 
       {/* Private */}
       {/* Not a gate: reachable, skippable, and replayable from the profile. */}

@@ -137,6 +137,11 @@ _USER_COLUMNS = {
     # (`DEFAULT 0` is a type error on Postgres, `DEFAULT FALSE` on older
     # SQLite). A timestamp costs nothing and records when access was given.
     "platform_owner_since": "VARCHAR DEFAULT ''",
+    # Password reset. Separate from the verify_* columns on purpose — see
+    # the comment on the model.
+    "reset_code_hash":   "VARCHAR DEFAULT ''",
+    "reset_expires_at":  "VARCHAR DEFAULT ''",
+    "reset_attempts":    "INTEGER DEFAULT 0",
 }
 
 # The organizations table is not tenant scoped, so it is absent from
