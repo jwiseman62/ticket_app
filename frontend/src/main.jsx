@@ -8,6 +8,9 @@ import './styles.split.css'
 import './styles.sales.css'
 import './styles.platform.css'
 
+// Service worker, status-bar colour, and the installed-app marker.
+import './pwa.js'
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />

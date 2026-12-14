@@ -6533,3 +6533,70 @@ a.stat-card .stat-note { color: var(--primary); }
 @media (max-width: 480px) {
   .navbar-user::before { display: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════════
+   INSTALLED TO THE HOME SCREEN
+══════════════════════════════════════════════════════════════════ */
+/*
+   Everything here is behind [data-standalone], which src/pwa.js sets
+   only when the app was launched from the Home Screen rather than
+   opened in a browser tab. Nothing in this block can affect the site as
+   a website, which is the point: the installed app is a second context
+   to get right, not a reason to change the first one.
+
+   Note what is deliberately NOT here: a viewport-fit=cover and a set of
+   safe-area paddings to go with it. Without cover, iOS lays the web
+   view out below the status bar and above the home indicator by itself,
+   which is correct and free. Asking for cover means taking
+   responsibility for the notch, the home indicator and the landscape
+   ears on every fixed element in the application — a real amount of
+   work to end up where iOS already puts you. The env() values below are
+   belt and braces for the landscape case; they resolve to 0 the rest of
+   the time.
+*/
+
+html[data-standalone] body {
+  /* No browser to rubber-band against, so the bounce just exposes a
+     band of nothing at the top of the page. */
+  overscroll-behavior-y: none;
+}
+
+html[data-standalone] {
+  /* The grey flash on tap is a browser affordance. In an app it reads
+     as a rendering fault. Focus-visible still draws its ring. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Fixed furniture clears the home indicator and, in landscape, the
+   notch side. */
+html[data-standalone] .chat-bubble {
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  right: calc(1.25rem + env(safe-area-inset-right, 0px));
+}
+
+html[data-standalone] .toast-stack {
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  right: calc(1.25rem + env(safe-area-inset-right, 0px));
+}
+
+html[data-standalone] .navbar {
+  padding-left: calc(1.25rem + env(safe-area-inset-left, 0px));
+  padding-right: calc(1.25rem + env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 560px) {
+  html[data-standalone] .chat-panel {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  html[data-standalone] .toast-stack {
+    left: calc(.75rem + env(safe-area-inset-left, 0px));
+    right: calc(.75rem + env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (max-width: 480px) {
+  html[data-standalone] .navbar {
+    padding-left: calc(.75rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(.75rem + env(safe-area-inset-right, 0px));
+  }
+}
