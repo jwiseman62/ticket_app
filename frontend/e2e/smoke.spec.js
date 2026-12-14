@@ -148,3 +148,34 @@ test('the account page is reachable by clicking, at any width', async ({ page })
   await link.click()
   await expect(page).toHaveURL(/\/profile/)
 })
+
+// The navbar spent a long time overlapping itself between 1025px and
+// 1350px: the links slid underneath the account block instead of pushing
+// the page wider, so "no page scrolls sideways" above passed throughout.
+// Nothing is measured here but the gap between the last link and the
+// account block, at the widths real laptops actually use.
+test('the navbar does not overlap itself at laptop widths', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/dashboard')
+  await page.waitForLoadState('networkidle')
+
+  for (const width of [1512, 1440, 1366, 1300, 1280, 1201]) {
+    await page.setViewportSize({ width, height: 860 })
+    await page.waitForTimeout(150)
+
+    const gap = await page.evaluate(() => {
+      const links = document.querySelector('.navbar-links')
+      const right = document.querySelector('.navbar-right')
+      if (!links || !right) return null
+      const shown = [...links.children]
+        .filter((el) => getComputedStyle(el).display !== 'none')
+      if (!shown.length) return null          // collapsed; not this test's job
+      const last = shown[shown.length - 1].getBoundingClientRect()
+      return Math.round(right.getBoundingClientRect().left - last.right)
+    })
+
+    if (gap === null) continue
+    expect(gap, `nav links overlap the account block by ${-gap}px at ${width}px`)
+      .toBeGreaterThanOrEqual(0)
+  }
+})

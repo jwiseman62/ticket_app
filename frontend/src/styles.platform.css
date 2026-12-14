@@ -422,11 +422,14 @@
 /* Menu entry, spelled out. */
 .nav-link-console { color: var(--primary); }
 
-@media (max-width: 1024px) {
+/* 1200px, matching the navbar collapse in styles.css. If that moves,
+   this moves with it, or the console is reachable twice at some widths
+   and not at all at others. */
+@media (max-width: 1200px) {
   .navbar-console { display: none; }
 }
 
-@media (min-width: 1025px) {
+@media (min-width: 1201px) {
   .nav-link-console { display: none; }
 }
 

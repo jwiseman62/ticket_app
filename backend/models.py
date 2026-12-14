@@ -1,7 +1,7 @@
 import re
 from typing import List, Optional, Dict, Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -550,8 +550,7 @@ class InviteOut(BaseModel):
     last_used_by: str
     last_used_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserPasswordReset(BaseModel):
@@ -811,8 +810,7 @@ class UserOut(BaseModel):
     tech_level: Optional[str] = ""
     onboarded_at: Optional[str] = ""
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Tickets ── #
@@ -884,8 +882,7 @@ class TicketOut(BaseModel):
     def _no_null_strings(cls, v):
         return "" if v is None else v
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Comments ── #
@@ -902,8 +899,7 @@ class CommentOut(BaseModel):
     body: str
     created_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Attachments ── #
@@ -917,8 +913,7 @@ class AttachmentOut(BaseModel):
     uploaded_by: str
     uploaded_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Knowledge base ── #
@@ -941,8 +936,7 @@ class ArticleOut(BaseModel):
     created_at: str
     updated_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ── Sales enquiries ── #

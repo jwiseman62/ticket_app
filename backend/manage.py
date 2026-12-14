@@ -421,6 +421,81 @@ def cmd_owner(action="list", name="", company=""):
         return 0
 
 
+def cmd_prune(confirm=""):
+    """List tables the application no longer defines, and offer to drop them.
+
+    Removing a feature removes its models, but nothing removes its
+    tables: the schema is created with create_all(), which adds what is
+    missing and never takes anything away. The job-application form was
+    deleted months ago and job_postings, applications and application_eeo
+    are still sitting in the database holding whatever was in them.
+
+    Deliberately generic rather than a hardcoded list of three names, so
+    the next removed feature is found too — and deliberately not
+    automatic, because "a table the models do not mention" is also what a
+    half-finished migration looks like. It prints, counts, and waits.
+    """
+    from sqlalchemy import inspect, text
+
+    # Tables that belong to other tools and are not ours to judge.
+    NOT_OURS = {"alembic_version", "spatial_ref_sys"}
+
+    known = set(Base.metadata.tables)
+    inspector = inspect(engine)
+    present = set(inspector.get_table_names())
+    orphans = sorted(present - known - NOT_OURS)
+
+    if not orphans:
+        ok("No orphaned tables. Every table is one the application defines.")
+        return 0
+
+    print(f"\n  {len(orphans)} table(s) the application no longer defines:\n")
+    with engine.begin() as conn:
+        for name in orphans:
+            try:
+                rows = conn.execute(
+                    text(f'SELECT COUNT(*) FROM "{name}"')).scalar()
+            except Exception:
+                rows = "?"
+            print(f"    {name:<28} {rows} row(s)")
+
+    print(f"\n  Database: {engine.url.render_as_string(hide_password=True)}")
+
+    if confirm != "--drop":
+        print("\n  Nothing has been changed. To drop them:")
+        print("    python manage.py prune --drop\n")
+        return 0
+
+    typed = input("\n  Type DROP to remove these tables permanently: ")
+    if typed.strip() != "DROP":
+        warn("Cancelled. Nothing was changed.")
+        return 1
+
+    # Two passes: a child table has to go before its parent, and the
+    # alphabetical order the inspector gives is not that order.
+    remaining = list(orphans)
+    for _ in range(3):
+        if not remaining:
+            break
+        failed = []
+        for name in remaining:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(f'DROP TABLE "{name}"'))
+                ok(f"dropped {name}")
+            except Exception as exc:
+                failed.append(name)
+                if _ == 2:
+                    fail(f"{name}: {str(exc).splitlines()[0][:120]}")
+        remaining = failed
+
+    if remaining:
+        fail(f"Could not drop: {', '.join(remaining)}")
+        print("    Usually a foreign key from a table not in this list.")
+        return 1
+    return 0
+
+
 USAGE = """
 Tech Help — admin tool
 
@@ -435,6 +510,7 @@ Tech Help — admin tool
   python manage.py owner list                Show platform owners
   python manage.py owner grant <username>    Grant console access
   python manage.py owner revoke <username>   Remove console access
+  python manage.py prune [--drop]            Find tables no longer used
 
 Usernames are unique per company, not globally. If a name exists in
 more than one company, add --company "<name>" or use the numeric id
@@ -482,6 +558,8 @@ def main():
             return cmd_invite(*args)
         if cmd == "owner" and len(args) <= 2:
             return cmd_owner(*args, company=company)
+        if cmd == "prune" and len(args) <= 1:
+            return cmd_prune(*args)
     except KeyboardInterrupt:
         print("\n  Cancelled.")
         return 1

@@ -373,6 +373,78 @@ def _emails_for(db: Session, *names: str) -> list:
     return [u.email for u in rows if u.email]
 
 
+def _member(db: Session, name: str):
+    """The account with this username inside the caller's company.
+
+    The session is already scoped to one company by the time any route
+    runs, so this cannot resolve a name belonging to another tenant —
+    that is the listener's job, not this function's.
+    """
+    name = (name or "").strip()
+    if not name:
+        return None
+    return db.query(UserDB).filter(UserDB.name == name).first()
+
+
+def _validated_requester(db: Session, actor: UserDB, proposed: str) -> str:
+    """Check who a ticket may be attributed to.
+
+    Tickets store `requester` as a username string, and several tables
+    point at it that way, so an unchecked value creates a reference to
+    somebody who does not exist. Worse, it was possible to file a ticket
+    under a colleague's name: the history recorded the true author, but
+    every list, filter and notification read `requester` and showed the
+    wrong person.
+
+    Staff filing on behalf of someone is a real workflow — a technician
+    taking a request over the phone — so the rule is not "always
+    yourself". It is:
+
+      • a Requester may only file as themselves;
+      • staff may file as anyone who actually exists in the company;
+      • nobody may file as a name that does not resolve.
+    """
+    proposed = (proposed or "").strip()
+    if not proposed:
+        raise HTTPException(status_code=422, detail="Requester is required.")
+
+    if actor.role == "Requester":
+        if proposed != actor.name:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only raise tickets in your own name.")
+        return proposed
+
+    if _member(db, proposed) is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No account named '{proposed}' in this company.")
+    return proposed
+
+
+def _validated_technician(db: Session, proposed: str) -> str:
+    """Same problem, same fix, with one extra condition.
+
+    Unassigned is legitimate and stays an empty string. A named
+    technician has to exist and has to be someone who can actually work
+    tickets, or the queue shows an assignee who will never see it.
+    """
+    proposed = (proposed or "").strip()
+    if not proposed:
+        return ""
+
+    user = _member(db, proposed)
+    if user is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No account named '{proposed}' in this company.")
+    if user.role not in ("Technician", "Both"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{proposed} is not a technician.")
+    return proposed
+
+
 # ── Email verification ──────────────────────────────────────────── #
 #
 # Requesters confirm their address at signup, and again after a long gap.
@@ -2015,8 +2087,16 @@ def create_ticket(body: TicketCreate, db: Session = Depends(get_db),
     if current_user.role == "Requester" and body.status == "Closed":
         raise HTTPException(status_code=403, detail="Requesters cannot close tickets")
 
+    requester = _validated_requester(db, current_user, body.requester)
+    technician = _validated_technician(db, body.technician)
+
     now = utc_now_iso()
     history = [f"[{now}] Created by {current_user.name} (role: {current_user.role})"]
+    # Worth recording explicitly: the list shows the requester's name, and
+    # without this line there is nothing on the ticket saying it was taken
+    # down by somebody else.
+    if requester != current_user.name:
+        history.append(f"[{now}] Raised on behalf of {requester}")
     if body.survey:
         history.append(f"[{now}] Intake survey completed ({len(body.survey)} answers)")
 
@@ -2024,7 +2104,7 @@ def create_ticket(body: TicketCreate, db: Session = Depends(get_db),
         org_id=current_user.org_id,
         title=body.title, description=body.description, status=body.status,
         priority=body.priority, created_at=now, updated_at=now,
-        requester=body.requester, technician=body.technician, due_date=body.due_date,
+        requester=requester, technician=technician, due_date=body.due_date,
         category=body.category, survey=body.survey or {}, history=history,
         ref=generate_ticket_ref(db),
     )
@@ -2036,10 +2116,10 @@ def create_ticket(body: TicketCreate, db: Session = Depends(get_db),
         subject=f"New ticket {fmt_id(ticket)}: {body.title}",
         body=(f"New IT ticket created.\n\nID: {fmt_id(ticket)}\nTitle: {body.title}\n"
               f"Category: {body.category or 'Uncategorised'}\n"
-              f"Requester: {body.requester}\nPriority: {body.priority}\n"
-              f"Status: {body.status}\nTechnician: {body.technician or 'Unassigned'}\n"
+              f"Requester: {requester}\nPriority: {body.priority}\n"
+              f"Status: {body.status}\nTechnician: {technician or 'Unassigned'}\n"
               f"Due: {body.due_date or 'Not set'}\n\nDescription:\n{body.description}"),
-        to=_emails_for(db, body.requester, body.technician),
+        to=_emails_for(db, requester, technician),
     )
     return ticket
 
@@ -2057,9 +2137,22 @@ def update_ticket(ticket_id: int, body: TicketUpdate, db: Session = Depends(get_
     if current_user.role == "Requester" and body.status == "Closed":
         raise HTTPException(status_code=403, detail="Requesters cannot close tickets")
 
+    # A technician may not reattribute someone else's ticket; the value is
+    # pinned back rather than rejected, so an edit that leaves it alone by
+    # accident still goes through.
     requester = body.requester
     if current_user.role == "Technician" and body.requester != ticket.requester:
         requester = ticket.requester
+
+    # Validate only what is actually changing. Tickets created before this
+    # check existed may carry a requester who never existed, and refusing
+    # to save those would make them permanently uneditable — which is a
+    # worse outcome than the stale name they already have.
+    if requester != ticket.requester:
+        requester = _validated_requester(db, current_user, requester)
+    technician = body.technician
+    if (technician or "") != (ticket.technician or ""):
+        technician = _validated_technician(db, technician)
 
     changes = []
     if body.title != ticket.title:
@@ -2068,9 +2161,9 @@ def update_ticket(ticket_id: int, body: TicketUpdate, db: Session = Depends(get_
         changes.append(f"Status: {ticket.status} -> {body.status}")
     if body.priority != ticket.priority:
         changes.append(f"Priority: {ticket.priority} -> {body.priority}")
-    if body.technician != ticket.technician:
+    if technician != ticket.technician:
         changes.append(f"Technician: '{ticket.technician or 'Unassigned'}' -> "
-                       f"'{body.technician or 'Unassigned'}'")
+                       f"'{technician or 'Unassigned'}'")
     if body.due_date != (ticket.due_date or ""):
         changes.append(f"Due date: '{ticket.due_date or 'none'}' -> '{body.due_date or 'none'}'")
     if body.category != (ticket.category or ""):
@@ -2087,7 +2180,7 @@ def update_ticket(ticket_id: int, body: TicketUpdate, db: Session = Depends(get_
     ticket.title       = body.title
     ticket.description = body.description
     ticket.requester   = requester
-    ticket.technician  = body.technician
+    ticket.technician  = technician
     ticket.priority    = body.priority
     ticket.status      = body.status
     if body.status != old_status:

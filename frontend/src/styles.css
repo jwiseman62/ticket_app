@@ -3147,8 +3147,10 @@ input.input-invalid:focus {
 .navbar-username:hover { color: var(--primary); border-bottom-color: var(--primary); }
 
 /* The CTA goes when the bar collapses; "Get help" moves into the menu
-   instead, so the action is never unreachable. See .nav-link-cta. */
-@media (max-width: 1024px) {
+   instead, so the action is never unreachable. See .nav-link-cta.
+   1200px, matching the collapse — these two must move together or the
+   menu shows an entry for a button that is still in the bar. */
+@media (max-width: 1200px) {
   .navbar-cta { display: none; }
 }
 
@@ -4245,15 +4247,42 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .tl-row-actions .quick-btn { flex: 1; }
 }
 
-/* Six nav links stopped fitting at laptop widths once Announcements was
-   added. Tightening spacing and type between the mobile breakpoint and
-   1200px keeps every label readable instead of truncating one or hiding it
-   behind a menu. The lower bound follows the collapse breakpoint, which
-   moved from 640px to 1024px. */
-@media (min-width: 1025px) and (max-width: 1280px) {
+/* The laptop band, where the bar fits only if it is asked to.
+ *
+ * Measured rather than guessed, signed in as an admin (seven links — the
+ * most any role gets) with the account block at its widest:
+ *
+ *     1366px and up   fits as drawn
+ *     1340px          the last link runs 5px into the account block
+ *     1300px          27px
+ *     1281px          37px
+ *     1280px          fits — the old version of this block ended here
+ *     1200px          23px, tightening and all
+ *     1100px          74px
+ *     1025px          112px
+ *
+ * Two separate faults. Above 1280 there was no tightening at all, so
+ * 1281–1350 overflowed while 1280 was fine — the bar got WORSE as the
+ * window got wider, which is why this went unnoticed: it is the opposite
+ * of what anyone tests for. Below 1200 tightening was never going to be
+ * enough; 112px is not recoverable from padding.
+ *
+ * So the band now runs to 1366 (the first width that fits untouched), and
+ * below it the bar collapses to the menu instead of pretending. Note that
+ * none of this showed as document overflow — the bar is a fixed height
+ * and the links simply slid underneath the account block, which is why
+ * the e2e sideways-scroll test never caught it.
+ *
+ * The role badge goes here rather than a link: it repeats what the
+ * account page and the menu already say, and it is the widest thing in
+ * the bar that nobody needs mid-task. */
+@media (min-width: 1201px) and (max-width: 1366px) {
   .navbar { padding: 0 .85rem; gap: .6rem; }
   .navbar-links { gap: .1rem; }
   .nav-link { padding: .35rem .5rem; font-size: .82rem; }
+
+  .navbar-role-badge { display: none; }
+  .navbar-company { max-width: 9rem; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════ */
@@ -5742,16 +5771,25 @@ input[type="date"]::-webkit-calendar-picker-indicator {
    decides — keeping it here means the collapse can't be quietly undone by
    a rule added further up.
 
-   The breakpoint is 1024px, not 640px. Seven links, the company chip, the
-   role badge and Sign Out stop fitting somewhere around 1150px, and until
-   now the bar simply overflowed: an iPad in landscape showed the nav
-   wrapping onto a second line and the bar's background ending partway
-   across the screen. A navbar wider than the viewport also widens the
-   whole document, which is what makes an otherwise fine page scroll
-   sideways and sends fixed things — the chat bubble, toasts — adrift.
+   The breakpoint is 1200px. It was 640px, then 1024px, and 1024 was still
+   too low: measured on the rendered page, an admin's seven links plus the
+   company chip, the role badge and Sign Out need about 1350px, and no
+   amount of tightening closes a 112px gap at 1025. See the measurements
+   above the laptop band earlier in this file.
+
+   Below the breakpoint the bar simply overflowed: an iPad in landscape
+   showed the nav wrapping onto a second line and the bar's background
+   ending partway across the screen. A navbar wider than the viewport also
+   widens the whole document, which is what makes an otherwise fine page
+   scroll sideways and sends fixed things — the chat bubble, toasts —
+   adrift.
+
+   Four places share this number and must move together: the collapse
+   below, the .navbar-cta hide, the laptop band's lower bound, and the
+   .navbar-console rules in styles.platform.css.
 */
 
-@media (max-width: 1024px) {
+@media (max-width: 1200px) {
   .navbar-links {
     display: none;
     position: absolute;
@@ -5790,11 +5828,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .navbar-user .navbar-role-badge { display: none; }
 }
 
-/* Above the collapse the menu link is redundant — the toolbar CTA is
-   showing instead. */
-@media (max-width: 1024px) {
-  /* Sits below a hairline so it reads as the account, not another
-     product page. */
+/* The account entry, which only exists while the bar is collapsed.
+   Sits below a hairline so it reads as the account, not another product
+   page. (Folded in with the collapse above it in spirit; kept separate
+   only so the account rules are findable by name.) */
+@media (max-width: 1200px) {
   .nav-link-account {
     margin-top: .35rem;
     padding-top: .75rem;
@@ -5807,7 +5845,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* Above the collapse both menu entries are redundant — the toolbar CTA
    and the username link are showing instead. */
-@media (min-width: 1025px) {
+@media (min-width: 1201px) {
   .nav-link-cta,
   .nav-link-account { display: none; }
 }
