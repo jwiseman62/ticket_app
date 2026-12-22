@@ -100,9 +100,38 @@ class OrganizationDB(Base):
     # reason is a note between the vendor and whoever pays the bill.
     suspended_reason: Mapped[str] = mapped_column(String, default="")
 
+    # ── Approval ──
+    # Whether this company may be used yet.
+    #
+    # The sense is deliberately inverted: pending_since is set when a
+    # company is CREATED and cleared when it is approved, so an empty
+    # column means approved. Written the other way round — approved_at,
+    # set on approval — every company that existed before this feature
+    # would have read as pending on the next deploy and every customer
+    # would have been locked out at once. Here the default is the safe
+    # answer and no backfill is needed.
+    pending_since:    Mapped[str] = mapped_column(String, default="")
+    rejected_at:      Mapped[str] = mapped_column(String, default="")
+    rejected_reason:  Mapped[str] = mapped_column(String, default="")
+
     @property
     def is_suspended(self) -> bool:
         return bool(str(self.suspended_at or ""))
+
+    @property
+    def is_pending(self) -> bool:
+        """Waiting on the platform owner, and not yet turned down."""
+        return (bool(str(self.pending_since or ""))
+                and not str(self.rejected_at or ""))
+
+    @property
+    def is_rejected(self) -> bool:
+        return bool(str(self.rejected_at or ""))
+
+    @property
+    def is_usable(self) -> bool:
+        """The one question every sign-in actually asks."""
+        return not (self.is_pending or self.is_rejected or self.is_suspended)
 
 
 class UserDB(TenantMixin, Base):
@@ -1122,6 +1151,10 @@ class PlatformCompanyOut(BaseModel):
     suspended_at: str
     suspended_reason: str
 
+    pending_since: str
+    rejected_at: str
+    rejected_reason: str
+
     # Headcount by role.
     users_total: int
     admins: int
@@ -1137,6 +1170,28 @@ class PlatformCompanyOut(BaseModel):
     # The most recent ticket activity in the company, as a timestamp. Lets
     # the console show "quiet for three months" without reading anything.
     last_activity: str
+
+
+class PendingCompanyOut(BaseModel):
+    """A company waiting to be let in.
+
+    Carries the registration details and nothing else, because that is
+    all an approval decision needs: who applied, how to reach them, what
+    they called the company and which plan they picked. There is no
+    field here for anything a company's own people would consider
+    private, and there is nothing to read yet anyway — a pending company
+    cannot be signed in to, so it has no tickets.
+    """
+    id: int
+    name: str
+    slug: str
+    plan: str
+    created_at: str
+    pending_since: str
+
+    # The founder: whoever registered it, and therefore its first admin.
+    founder: str
+    founder_email: str
 
 
 class PlatformOverviewOut(BaseModel):
@@ -1193,3 +1248,22 @@ class CompanyPlanChange(BaseModel):
         if len(v) < 8:
             raise ValueError("Give a reason of at least 8 characters.")
         return v[:500]
+
+
+class CompanyRejection(BaseModel):
+    """Turning a registration down. The reason is shown to nobody but
+    the owner and the audit record, so it can be blunt."""
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v: str) -> str:
+        v = (v or "").strip()
+        if len(v) < 8:
+            raise ValueError("Give a reason of at least 8 characters.")
+        return v[:500]
+
+
+class CompanyApproval(BaseModel):
+    """Approving needs no justification, so the note is optional."""
+    note: str = "" 

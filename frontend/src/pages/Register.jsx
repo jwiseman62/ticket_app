@@ -65,7 +65,14 @@ export default function Register() {
                        || res.company_plan
       navigate('/login', {
         state: {
-          message: res.founded_company
+          message: res.awaiting_approval
+            // Sending them to a sign-in that will refuse them would be a
+            // worse experience than saying so here. The account exists
+            // and the password is theirs; only the company is waiting.
+            ? `${res.company} has been registered and is waiting to be `
+              + `approved. We'll let ${res.email} know as soon as it is — `
+              + `you won't be able to sign in until then.`
+            : res.founded_company
             ? `${res.company} created on the ${planName} plan, and you're its `
               + `administrator. Sign in with your company name to get started.`
             : wantsTech

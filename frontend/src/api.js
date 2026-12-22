@@ -530,3 +530,22 @@ export const forgotUsername = (email) =>
     method: 'POST',
     body: JSON.stringify({ email }),
   })
+
+
+/* ── The approval queue ───────────────────────────────────────────────
+ *
+ * Companies registered from outside wait here. The list carries
+ * registration details only — who applied, how to reach them, what they
+ * asked for — because that is all an approval decision needs and a
+ * pending company has nothing else to show: it cannot be signed in to,
+ * so it has no tickets yet. */
+
+export const platformPending = () => request('/platform/pending')
+
+export const approveCompany = (id, note = '') =>
+  request(`/platform/companies/${id}/approve`,
+          { method: 'POST', body: JSON.stringify({ note }) })
+
+export const rejectCompany = (id, reason) =>
+  request(`/platform/companies/${id}/reject`,
+          { method: 'POST', body: JSON.stringify({ reason }) })

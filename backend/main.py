@@ -25,7 +25,8 @@ from database import (
 )
 from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES, LOCKOUT_MINUTES, TERMS_VERSION,
-    clear_failed_logins, create_access_token, get_current_user, hash_password,
+    clear_failed_logins, company_block, create_access_token, get_current_user,
+    hash_password,
     is_locked_out, register_failed_login, require_admin, require_platform_owner,
     require_staff, terms_outstanding, utc_now, utc_now_iso, verify_password,
 )
@@ -54,6 +55,7 @@ from models import (
     OrganizationDB,
     PlatformAuditDB, PlatformAuditOut, PlatformCompanyOut, PlatformOverviewOut,
     CompanySuspend, CompanyPlanChange,
+    PendingCompanyOut, CompanyApproval, CompanyRejection,
     ForgotPasswordRequest, ResetPasswordRequest, ForgotUsernameRequest,
 )
 from seed_articles import SEED_ARTICLES
@@ -595,6 +597,19 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
             # below, whatever they sent.
             plan=body.company_plan,
             created_at=utc_now_iso(),
+            # A company registered from outside waits for the platform
+            # owner. Only on founding: somebody joining a company that
+            # already exists is the existing admin's business, not the
+            # owner's.
+            #
+            # Demo mode skips the queue, and that is not a shortcut. The
+            # public demo exists so a stranger can click through the
+            # product in one sitting; a visitor who registers and lands
+            # on "awaiting approval" has been shown a locked door, and
+            # nobody is going to wait for an email that needs a human to
+            # notice. The queue still works, and the owner can see what
+            # came in.
+            pending_since="" if DEMO_MODE else utc_now_iso(),
         )
         db.add(org)
         db.flush()                     # org.id is needed below
@@ -651,6 +666,9 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
         "company": org.name,
         "founded_company": founding,
         "company_plan": org.plan,
+        # The form needs to know whether to send them to sign in or to
+        # explain that somebody has to let them in first.
+        "awaiting_approval": bool(founding and org.is_pending),
     }
 
 
@@ -771,15 +789,10 @@ def login(form: OAuth2PasswordRequestForm = Depends(),
     # `bad_credentials` response above exists to prevent. By this point the
     # caller has proved the account is theirs, so naming the state leaks
     # nothing they did not already know.
-    if not user.is_platform_owner and org.is_suspended:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "company_suspended",
-                "message": "This company's access to Tech Help has been "
-                           "suspended. Please contact your administrator.",
-            },
-        )
+    if not user.is_platform_owner:
+        blocked = company_block(org)
+        if blocked:
+            raise blocked
 
     return _mark_signed_in(db, user)
 
@@ -2995,13 +3008,16 @@ def _client_key(request: Request) -> str:
 def _is_platform_admin(user: UserDB) -> bool:
     """Whether this account may read enquiries.
 
-    An enquiry belongs to whoever runs Tech Help, not to any customer. There
-    is no vendor organisation in this demonstration, so the founding
-    organisation stands in for one — otherwise every customer's admin would
-    be reading the same prospect list, which is not a leak of any customer's
-    data but is plainly wrong.
+    An enquiry belongs to whoever runs Tech Help, not to any customer.
+
+    This used to mean "an admin of organisation 1", because when the
+    sales inbox was written there was no way to say "runs the platform"
+    and the founding organisation stood in for one. There is now:
+    platform_owner_since. The old test was wrong in both directions — it
+    let any admin who happened to be in the first company read the
+    prospect list, and it shut out an owner who was not.
     """
-    return user.role == "Both" and int(user.org_id or 0) == 1
+    return bool(user.is_platform_owner)
 
 
 @app.post("/sales-enquiries", status_code=201)
@@ -3185,6 +3201,104 @@ def platform_overview(
     )
 
 
+@app.get("/platform/pending", response_model=List[PendingCompanyOut])
+def platform_pending(
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Companies waiting to be let in, oldest first.
+
+    Oldest first rather than newest: this is a queue somebody works
+    through, and the one that has been waiting longest is the one most
+    likely to have given up.
+
+    The founder is derived from the data rather than copied onto the
+    company at registration — it is simply the first account in it,
+    which is the account that created it. One fact, one place.
+    """
+    orgs = (db.query(OrganizationDB)
+              .filter(OrganizationDB.pending_since != "",
+                      OrganizationDB.rejected_at == "")
+              .order_by(OrganizationDB.pending_since)
+              .all())
+    if not orgs:
+        return []
+
+    with cross_org(db, "platform console: who registered each company "
+                       "awaiting approval"):
+        founders = {}
+        for u in (db.query(UserDB)
+                    .filter(UserDB.org_id.in_([o.id for o in orgs]))
+                    .order_by(UserDB.id)
+                    .all()):
+            founders.setdefault(u.org_id, u)
+
+    out = []
+    for org in orgs:
+        founder = founders.get(org.id)
+        out.append(PendingCompanyOut(
+            id=org.id,
+            name=org.name,
+            slug=org.slug,
+            plan=org.plan,
+            created_at=org.created_at or "",
+            pending_since=org.pending_since or "",
+            founder=founder.name if founder else "",
+            founder_email=(founder.email if founder else "") or "",
+        ))
+    return out
+
+
+@app.post("/platform/companies/{org_id}/approve")
+def approve_company(
+    org_id: int,
+    body: CompanyApproval,
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Let a company in. Everyone in it can sign in immediately."""
+    org = _get_org_or_404(db, org_id)
+    if not org.is_pending:
+        raise HTTPException(
+            status_code=409,
+            detail="That company is not waiting for approval.")
+
+    org.pending_since = ""
+    org.rejected_at = ""
+    org.rejected_reason = ""
+    _audit(db, owner, "company.approve", org,
+           body.note.strip() or "approved", detail="")
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/platform/companies/{org_id}/reject")
+def reject_company(
+    org_id: int,
+    body: CompanyRejection,
+    db: Session = Depends(get_db),
+    owner: UserDB = Depends(require_platform_owner),
+):
+    """Turn a registration down.
+
+    The company is marked rather than deleted. Deleting would destroy
+    the only record that the application was ever made, and a rejection
+    is exactly the decision somebody will ask about later. It can be
+    approved afterwards if the decision changes.
+    """
+    org = _get_org_or_404(db, org_id)
+    if not org.is_pending:
+        raise HTTPException(
+            status_code=409,
+            detail="That company is not waiting for approval.")
+
+    org.rejected_at = utc_now_iso()
+    org.rejected_reason = body.reason
+    _audit(db, owner, "company.reject", org, body.reason)
+    db.commit()
+    return {"ok": True}
+
+
 @app.get("/platform/companies", response_model=List[PlatformCompanyOut])
 def platform_companies(
     db: Session = Depends(get_db),
@@ -3239,6 +3353,9 @@ def platform_companies(
             created_at=org.created_at or "",
             suspended_at=org.suspended_at or "",
             suspended_reason=org.suspended_reason or "",
+            pending_since=org.pending_since or "",
+            rejected_at=org.rejected_at or "",
+            rejected_reason=org.rejected_reason or "",
             users_total=sum(r.values()),
             admins=r.get("Both", 0),
             technicians=r.get("Technician", 0),

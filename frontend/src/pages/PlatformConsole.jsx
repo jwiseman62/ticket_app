@@ -56,7 +56,8 @@ function since(iso) {
  * dialog serves all of them rather than three near-identical ones.
  */
 function ReasonDialog({ open, title, body, confirmLabel, danger,
-                        requireText, blocked, onCancel, onConfirm }) {
+                        requireText, blocked, optionalReason,
+                        onCancel, onConfirm }) {
   const [reason, setReason] = useState('')
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -68,7 +69,8 @@ function ReasonDialog({ open, title, body, confirmLabel, danger,
 
   if (!open) return null
 
-  const reasonOk = reason.trim().length >= 8
+  // Approving needs no justification; refusing somebody does.
+  const reasonOk = optionalReason || reason.trim().length >= 8
   const textOk = !requireText || typed.trim().toLowerCase() === requireText
   const ready = reasonOk && textOk && !busy && !blocked
 
@@ -100,12 +102,16 @@ function ReasonDialog({ open, title, body, confirmLabel, danger,
         )}
 
         <label className="pl-field">
-          <span>Reason — goes in the audit record</span>
+          <span>
+            {optionalReason ? 'Note' : 'Reason'} — goes in the audit record
+          </span>
           <textarea rows={3} value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="e.g. unpaid invoice, 90 days overdue" />
           <small className={reasonOk ? 'pl-hint' : 'pl-hint pl-hint-short'}>
-            {reasonOk ? 'Long enough.' : 'At least 8 characters.'}
+            {optionalReason
+              ? 'Optional.'
+              : reasonOk ? 'Long enough.' : 'At least 8 characters.'}
           </small>
         </label>
 
@@ -135,6 +141,57 @@ function Stat({ label, value, tone }) {
   )
 }
 
+/**
+ * One company waiting to be let in.
+ *
+ * Shows the registration details and nothing else, because that is what
+ * the decision rests on and there is nothing else to show — a pending
+ * company has never been signed in to, so it has no tickets, no people
+ * beyond its founder and no activity.
+ */
+function PendingCard({ company, onDecide }) {
+  const c = company
+  return (
+    <article className="pl-company pl-pending">
+      <header className="pl-company-head">
+        <div>
+          <h3>
+            {c.name}
+            <span className="pl-tag pl-tag-wait">waiting {since(c.pending_since)}</span>
+          </h3>
+          <p className="pl-company-meta">
+            <code>{c.slug}</code> · asked for {c.plan} · registered{' '}
+            {shortDate(c.created_at)}
+          </p>
+        </div>
+        <div className="pl-company-actions">
+          <button className="btn btn-ghost btn-sm pl-danger-link"
+                  onClick={() => onDecide('reject', c)}>
+            Decline
+          </button>
+          <button className="btn btn-primary btn-sm"
+                  onClick={() => onDecide('approve', c)}>
+            Approve
+          </button>
+        </div>
+      </header>
+
+      <dl className="pl-figures">
+        <div><dt>Registered by</dt><dd>{c.founder || '—'}</dd></div>
+        <div>
+          <dt>Email</dt>
+          <dd>
+            {c.founder_email
+              ? <a href={`mailto:${c.founder_email}`}>{c.founder_email}</a>
+              : '—'}
+          </dd>
+        </div>
+      </dl>
+    </article>
+  )
+}
+
+
 function CompanyRow({ company, isOwn, onAction }) {
   const c = company
   return (
@@ -145,6 +202,9 @@ function CompanyRow({ company, isOwn, onAction }) {
             {c.name}
             {isOwn && <span className="pl-tag">your company</span>}
             {c.suspended_at && <span className="pl-tag pl-tag-off">suspended</span>}
+            {c.pending_since && !c.rejected_at
+              && <span className="pl-tag pl-tag-wait">awaiting approval</span>}
+            {c.rejected_at && <span className="pl-tag pl-tag-off">declined</span>}
           </h3>
           <p className="pl-company-meta">
             <code>{c.slug}</code> · {c.plan} · joined {shortDate(c.created_at)}
@@ -201,7 +261,11 @@ export default function PlatformConsole() {
   const { user } = useAuth()
   const [overview, setOverview] = useState(null)
   const [companies, setCompanies] = useState([])
+  const [pending, setPending] = useState([])
   const [audit, setAudit] = useState([])
+  // The queue leads, because it is the only part of this console that
+  // somebody is waiting on. Everything else can be looked at whenever.
+  const [tab, setTab] = useState('pending')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState(null)
@@ -210,10 +274,11 @@ export default function PlatformConsole() {
   const load = useCallback(async () => {
     setError('')
     try {
-      const [o, c, a] = await Promise.all([
-        api.platformOverview(), api.platformCompanies(), api.platformAudit(),
+      const [o, c, p, a] = await Promise.all([
+        api.platformOverview(), api.platformCompanies(),
+        api.platformPending(), api.platformAudit(),
       ])
-      setOverview(o); setCompanies(c); setAudit(a)
+      setOverview(o); setCompanies(c); setPending(p); setAudit(a)
     } catch (err) {
       setError(err?.message || 'Could not load the console.')
     } finally {
@@ -229,16 +294,21 @@ export default function PlatformConsole() {
 
   async function confirmAction(reason, typed) {
     const { kind, company, plan } = dialog
+    if (kind === 'approve') await api.approveCompany(company.id, reason)
+    if (kind === 'reject') await api.rejectCompany(company.id, reason)
     if (kind === 'suspend') await api.suspendCompany(company.id, reason)
     if (kind === 'reactivate') await api.reactivateCompany(company.id, reason)
     if (kind === 'plan') await api.changeCompanyPlan(company.id, plan, reason)
     if (kind === 'delete') await api.deleteCompany(company.id, typed, reason)
     setDialog(null)
-    setFlash(
-      kind === 'delete' ? `${company.name} deleted.`
-        : kind === 'plan' ? `${company.name} moved to ${plan}.`
-          : kind === 'suspend' ? `${company.name} suspended.`
-            : `${company.name} reactivated.`)
+    setFlash({
+      approve: `${company.name} approved — they can sign in now.`,
+      reject: `${company.name} declined.`,
+      delete: `${company.name} deleted.`,
+      plan: `${company.name} moved to ${plan}.`,
+      suspend: `${company.name} suspended.`,
+      reactivate: `${company.name} reactivated.`,
+    }[kind] || 'Done.')
     await load()
   }
 
@@ -261,6 +331,22 @@ export default function PlatformConsole() {
      silently drops `open` and the handlers around it, which renders
      nothing at all and looks like the button not working. */
   const variants = !d ? {} : {
+    approve: {
+      title: `Approve ${d.company.name}?`,
+      body: `${d.company.founder || 'Whoever registered it'} will be able `
+          + 'to sign in immediately and administer the company. A note is '
+          + 'optional but goes on the record.',
+      confirmLabel: 'Approve',
+      optionalReason: true,
+    },
+    reject: {
+      title: `Decline ${d.company.name}?`,
+      body: 'Nobody in this company will be able to sign in. The reason is '
+          + 'recorded for you and is never shown to them. You can approve '
+          + 'it later if you change your mind.',
+      confirmLabel: 'Decline registration',
+      danger: true,
+    },
     suspend: {
       title: `Suspend ${d.company.name}?`,
       body: 'Everyone in this company is signed out immediately and cannot '
@@ -308,9 +394,9 @@ export default function PlatformConsole() {
       </header>
 
       <p className="pl-boundary">
-        This console shows counts and company details only. It has no way to
-        open a customer's tickets, comments or messages — the server does not
-        expose them here.
+        Counts, company details, and the registration details of anyone
+        waiting to be let in. There is no way to open a customer's tickets,
+        comments or messages from here — the server does not expose them.
       </p>
 
       {flash && (
@@ -335,15 +421,50 @@ export default function PlatformConsole() {
         </section>
       )}
 
-      <section aria-label="Companies">
-        <h2 className="pl-section">Companies</h2>
-        {companies.map((c) => (
-          <CompanyRow key={c.id} company={c}
-                      isOwn={c.name === user?.company}
-                      onAction={openAction} />
+      <nav className="pl-tabs" aria-label="Console sections">
+        {[
+          ['pending', 'Waiting for you', pending.length],
+          ['companies', 'Companies', companies.length],
+          ['audit', 'History', 0],
+        ].map(([id, label, count]) => (
+          <button
+            key={id}
+            className={`pl-tab${tab === id ? ' is-on' : ''}`}
+            onClick={() => setTab(id)}
+            aria-current={tab === id ? 'page' : undefined}
+          >
+            {label}
+            {count > 0 && <span className="pl-tab-count">{count}</span>}
+          </button>
         ))}
-      </section>
+      </nav>
 
+      {tab === 'pending' && (
+        <section aria-label="Waiting for approval">
+          {pending.length === 0 ? (
+            <p className="pl-empty">
+              Nothing waiting. New companies that register will appear here
+              before anyone in them can sign in.
+            </p>
+          ) : (
+            pending.map((c) => (
+              <PendingCard key={c.id} company={c} onDecide={openAction} />
+            ))
+          )}
+        </section>
+      )}
+
+      {tab === 'companies' && (
+        <section aria-label="Companies">
+          {companies.map((c) => (
+            <CompanyRow key={c.id} company={c}
+                        isOwn={c.name === user?.company}
+                        onAction={openAction} />
+          ))}
+        </section>
+      )}
+
+      {tab === 'audit' && (
       <section aria-label="Audit">
         <h2 className="pl-section">What has been changed here</h2>
         {audit.length === 0 ? (
@@ -368,6 +489,7 @@ export default function PlatformConsole() {
           </ol>
         )}
       </section>
+      )}
 
       <ReasonDialog
         {...dialogProps}

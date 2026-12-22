@@ -149,6 +149,12 @@ _USER_COLUMNS = {
 _ORGANIZATION_COLUMNS = {
     "suspended_at":     "VARCHAR DEFAULT ''",
     "suspended_reason": "VARCHAR DEFAULT ''",
+    # Approval. Empty means approved, which is what makes adding these to
+    # a live database safe: every company that already exists keeps
+    # working, and only registrations made after this deploy wait.
+    "pending_since":    "VARCHAR DEFAULT ''",
+    "rejected_at":      "VARCHAR DEFAULT ''",
+    "rejected_reason":  "VARCHAR DEFAULT ''",
 }
 
 _ATTACHMENT_COLUMNS = {

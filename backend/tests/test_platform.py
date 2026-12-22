@@ -39,6 +39,7 @@ CONSOLE_ROUTES = [
 COMPANY_FIELDS = {
     "id", "name", "slug", "plan", "created_at",
     "suspended_at", "suspended_reason",
+    "pending_since", "rejected_at", "rejected_reason",
     "users_total", "admins", "technicians", "requesters",
     "tickets_total", "tickets_open", "tickets_in_progress", "tickets_closed",
     "last_activity",

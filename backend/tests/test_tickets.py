@@ -1,5 +1,5 @@
 """The ticket lifecycle, and the rules about who may move it along."""
-import pytest
+import pytest # pyright: ignore[reportMissingImports]
 
 from conftest import NORTHWIND
 

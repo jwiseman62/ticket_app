@@ -8,6 +8,10 @@ import uuid
 
 import pytest
 
+from conftest import NORTHWIND
+
+VENDOR_PASSWORD = "vendor-pw-12345"
+
 import main
 
 
@@ -41,27 +45,78 @@ def _reset_rate_limit():
     main._enquiry_attempts.clear()
 
 
-def _count(client, northwind):
-    return len(client.get("/sales-enquiries", headers=northwind).json())
+@pytest.fixture
+def vendor(client, auth):
+    """An account that runs the platform, which is who enquiries belong to.
+
+    A dedicated account rather than demo.admin, for two reasons. The
+    test below needs an admin of organisation 1 who is NOT an owner, and
+    demo.admin cannot be both at once. And giving the flag to a plain
+    Requester demonstrates the thing the new rule is built on: running
+    the platform and administering a company are orthogonal, so the
+    inbox must consult the flag and never the role.
+    """
+    from database import SessionLocal, cross_org
+    from models import OrganizationDB, UserDB
+    from auth import hash_password, utc_now_iso
+
+    db = SessionLocal()
+    try:
+        with cross_org(db, "test: creating a platform owner"):
+            org = db.query(OrganizationDB).filter(
+                OrganizationDB.name == NORTHWIND).first()
+            user = UserDB(
+                org_id=org.id,
+                name="vendor.owner",
+                email="owner@techhelp.test",
+                role="Requester",
+                password_hash=hash_password(VENDOR_PASSWORD),
+                created_at=utc_now_iso(),
+                platform_owner_since=utc_now_iso(),
+                terms_version=main.TERMS_VERSION,
+                terms_accepted_at=utc_now_iso(),
+            )
+            db.add(user)
+            db.commit()
+            user_id = user.id
+    finally:
+        db.close()
+
+    try:
+        yield auth(NORTHWIND, "vendor.owner", VENDOR_PASSWORD)
+    finally:
+        db = SessionLocal()
+        try:
+            with cross_org(db, "test teardown"):
+                doomed = db.query(UserDB).filter(UserDB.id == user_id).first()
+                if doomed:
+                    db.delete(doomed)
+                    db.commit()
+        finally:
+            db.close()
 
 
-def test_anyone_can_submit_without_signing_in(client, northwind):
-    before = _count(client, northwind)
+def _count(client, vendor):
+    return len(client.get("/sales-enquiries", headers=vendor).json())
+
+
+def test_anyone_can_submit_without_signing_in(client, vendor):
+    before = _count(client, vendor)
     r = client.post("/sales-enquiries", json=enquiry())
     assert r.status_code == 201, r.text
-    assert _count(client, northwind) == before + 1
+    assert _count(client, vendor) == before + 1
 
 
-def test_the_honeypot_is_accepted_and_discarded(client, northwind):
+def test_the_honeypot_is_accepted_and_discarded(client, vendor):
     """Answer 201, store nothing.
 
     Rejecting it would tell whoever wrote the bot which field to leave
     alone next time, so the response is indistinguishable from success.
     """
-    before = _count(client, northwind)
+    before = _count(client, vendor)
     r = client.post("/sales-enquiries", json=enquiry(website="http://spam.example"))
     assert r.status_code == 201
-    assert _count(client, northwind) == before, "honeypot submissions must not be stored"
+    assert _count(client, vendor) == before, "honeypot submissions must not be stored"
 
 
 @pytest.mark.parametrize("field,value", [
@@ -91,51 +146,58 @@ def test_a_flood_from_one_client_is_throttled(client):
     assert "hour" in blocked.json()["detail"].lower()
 
 
-def test_only_the_platform_administrator_can_read_them(client, northwind, globex, nw_tech):
+def test_only_the_platform_owner_can_read_them(
+        client, vendor, northwind, globex, nw_tech):
     """An enquiry belongs to whoever runs Tech Help, not to a customer.
 
-    Northwind is the founding organisation and stands in for the vendor
-    here; Globex is a customer like any other and must see nothing.
+    The rule is the platform_owner_since flag and nothing else. The
+    `northwind` assertion below is the one that matters: that account is
+    an admin of the founding organisation, which used to be the whole
+    test, and it must now be refused like any other customer.
     """
     client.post("/sales-enquiries", json=enquiry())
 
-    assert client.get("/sales-enquiries", headers=northwind).status_code == 200
+    assert client.get("/sales-enquiries", headers=vendor).status_code == 200
+
+    # An admin of organisation 1 who is not an owner: the old rule let
+    # this account in.
+    assert client.get("/sales-enquiries", headers=northwind).status_code == 403
     assert client.get("/sales-enquiries", headers=globex).status_code == 403
     assert client.get("/sales-enquiries", headers=nw_tech).status_code == 403
     assert client.get("/sales-enquiries").status_code == 401
 
 
-def test_the_count_says_whether_you_are_allowed(client, northwind, globex):
+def test_the_count_says_whether_you_are_allowed(client, vendor, globex, northwind):
     """`allowed` exists so the admin page can decide whether to show the tab.
 
     A bare zero would make a customer admin with no access and a platform
     admin with an empty inbox look identical.
     """
-    assert client.get("/sales-enquiries/count", headers=northwind).json()["allowed"] is True
+    assert client.get("/sales-enquiries/count", headers=vendor).json()["allowed"] is True
     body = client.get("/sales-enquiries/count", headers=globex).json()
     assert body["allowed"] is False
     assert body["outstanding"] == 0
 
 
-def test_marking_one_handled_records_who_and_when(client, northwind, globex):
+def test_marking_one_handled_records_who_and_when(client, vendor, globex):
     client.post("/sales-enquiries", json=enquiry())
-    newest = client.get("/sales-enquiries", headers=northwind).json()[0]
+    newest = client.get("/sales-enquiries", headers=vendor).json()[0]
     assert newest["handled_at"] == ""
 
     assert client.patch(f"/sales-enquiries/{newest['id']}",
                         headers=globex, json={"handled": True}).status_code == 403
 
     r = client.patch(f"/sales-enquiries/{newest['id']}",
-                     headers=northwind, json={"handled": True})
+                     headers=vendor, json={"handled": True})
     assert r.status_code == 200
 
-    updated = next(e for e in client.get("/sales-enquiries", headers=northwind).json()
+    updated = next(e for e in client.get("/sales-enquiries", headers=vendor).json()
                    if e["id"] == newest["id"])
     assert updated["handled_at"], "handled is a timestamp, not a flag"
-    assert updated["handled_by"] == "demo.admin"
+    assert updated["handled_by"] == "vendor.owner"
 
 
-def test_enquiries_are_not_tenant_scoped(client, northwind):
+def test_enquiries_are_not_tenant_scoped(client, vendor):
     """The one table besides organizations that sits outside the tenancy
     filter, because the person filling in the form has no company yet.
 

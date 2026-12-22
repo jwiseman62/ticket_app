@@ -205,18 +205,9 @@ def get_current_user(
     if not user.is_platform_owner:
         org = db.query(OrganizationDB).filter(
             OrganizationDB.id == user.org_id).first()
-        if org is not None and org.is_suspended:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "company_suspended",
-                    # Deliberately no reason. The reason is a note between
-                    # whoever runs the platform and whoever pays the bill;
-                    # it is not for every requester who tries to sign in.
-                    "message": "This company's access to Tech Help has been "
-                               "suspended. Please contact your administrator.",
-                },
-            )
+        blocked = company_block(org)
+        if blocked:
+            raise blocked
 
     # Every authenticated route in the application resolves through this
     # dependency, so one check here closes all of them at once rather than
@@ -248,6 +239,57 @@ def require_staff(current_user: UserDB = Depends(get_current_user)) -> UserDB:
             status_code=403, detail="Technician or admin access required"
         )
     return current_user
+
+
+def company_block(org) -> Optional[HTTPException]:
+    """Why this company cannot be used, if it cannot. None if it can.
+
+    One function because the answer has to be identical at sign-in and on
+    every subsequent request. Two copies of this logic is how an account
+    ends up able to sign in but unable to do anything, or — worse — kept
+    working on a token issued before it was shut off.
+
+    The three states are distinguishable to the person on purpose. "Your
+    company is waiting to be approved" and "your company's access was
+    suspended" need entirely different actions from whoever reads them,
+    and a single vague refusal would send both of them to support.
+
+    What is never disclosed is the REASON behind a suspension or a
+    rejection. That is a note between whoever runs the platform and
+    whoever pays the bill; it is not for every requester who tries to
+    sign in.
+    """
+    if org is None:
+        return None
+
+    if org.is_rejected:
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "company_rejected",
+                "message": "This company's registration was not approved. "
+                           "Contact whoever registered it.",
+            },
+        )
+    if org.is_pending:
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "company_pending",
+                "message": "This company is waiting to be approved. You'll "
+                           "be able to sign in once that's done.",
+            },
+        )
+    if org.is_suspended:
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "company_suspended",
+                "message": "This company's access to Tech Help has been "
+                           "suspended. Please contact your administrator.",
+            },
+        )
+    return None
 
 
 def require_admin(current_user: UserDB = Depends(get_current_user)) -> UserDB:
