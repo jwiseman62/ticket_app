@@ -253,9 +253,12 @@ a materialised summary.
 
 - **`/tickets/archive` returns 97 kB unpaged** — the same shape as the
   bug fixed above, one page over. Next on merit.
-- **Attachments** are stored on local disk, which on Render means they
-  vanish on every deploy. A correctness problem before a performance
-  one.
+- **Attachments in the database.** `STORE_UPLOADS_IN_DB=true` on
+  Render, because the free tier has no persistent disk — correct, and
+  not measured here. Rows carrying file bytes make every unfiltered
+  read of that table heavier than it looks, so if attachments ever get
+  numerous the thing to check is that nothing selects the blob column
+  it does not need.
 - **Search is `LIKE '%term%'`** on a concatenation of four columns, so
   it cannot use an index. Fine at a few thousand rows per company;
   Postgres full-text would be the move if it stops being.
