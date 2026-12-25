@@ -17,7 +17,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import and_, func, or_, text
+from sqlalchemy import and_, case, func, inspect as sa_inspect, or_, text
 from sqlalchemy.orm import Session
 
 from database import (
@@ -56,6 +56,7 @@ from models import (
     PlatformAuditDB, PlatformAuditOut, PlatformCompanyOut, PlatformOverviewOut,
     CompanySuspend, CompanyPlanChange,
     PendingCompanyOut, CompanyApproval, CompanyRejection,
+    TicketPage,
     ForgotPasswordRequest, ResetPasswordRequest, ForgotUsernameRequest,
 )
 from seed_articles import SEED_ARTICLES
@@ -141,7 +142,7 @@ def seed_articles_for_org(db: Session, org_id: int) -> int:
     empty page.
     """
     set_current_org(db, org_id)
-    if db.query(ArticleDB).count():
+    if tally(db.query(ArticleDB)):
         return 0
     now = utc_now_iso()
     for a in SEED_ARTICLES:
@@ -196,36 +197,116 @@ def fmt_id(ticket) -> str:
     return f"TKT-{ticket_id:03d}"
 
 
-def _apply_filters(tickets, search, status_filter, priority_filter, view,
-                   current_name, hide_archived: bool = True):
-    """Filter the live queue.
+# Sorting, expressed so the database can do it.
+#
+# These mirror the PRANK and SRANK maps in Dashboard.jsx exactly. They
+# have to: once the client only receives one page, sorting on the client
+# would order that page rather than the queue, so "highest priority
+# first" would mean "the highest priority among the fifty you happen to
+# be looking at". Whichever side sorts, it has to be the side that can
+# see everything.
+_PRIORITY_RANK = case(
+    (TicketDB.priority == "High", 0),
+    (TicketDB.priority == "Medium", 1),
+    (TicketDB.priority == "Low", 2),
+    else_=9,
+)
+_STATUS_RANK = case(
+    (TicketDB.status == "Open", 0),
+    (TicketDB.status == "In Progress", 1),
+    (TicketDB.status == "Closed", 2),
+    else_=9,
+)
+# An empty due date sorts last rather than first, which is what people
+# mean by "soonest due".
+_DUE_SORT = case((TicketDB.due_date == "", "9999"), else_=TicketDB.due_date)
 
-    hide_archived drops tickets closed longer ago than the grace period —
-    except when the caller has explicitly asked for status=Closed, because
+SORTS = {
+    "id": TicketDB.id,
+    "status": _STATUS_RANK,
+    "priority": _PRIORITY_RANK,
+    "due_date": _DUE_SORT,
+    "stale": TicketDB.updated_at,
+    "created_at": TicketDB.created_at,
+    "updated_at": TicketDB.updated_at,
+}
+
+MAX_PAGE = 200
+DEFAULT_PAGE = 50
+
+
+def _filtered(db: Session, search: str, status_filter: str,
+              priority_filter: str, view: str, current_name: str,
+              hide_archived: bool = True):
+    """The live queue, filtered, as a query that has not run yet.
+
+    This used to be a Python loop over `_live(db).all()`. That worked,
+    and it meant every request loaded the company's entire ticket table
+    into memory to throw most of it away: measured at 1.6 seconds and a
+    16 MB response for a company with 50,000 tickets, growing linearly
+    and without limit. See PERFORMANCE.md.
+
+    Returning a query rather than rows is the point. The caller can
+    count it, page it, or iterate it, and in each case the database does
+    the work on the whole set while only the wanted rows cross into
+    Python.
+
+    hide_archived drops tickets closed longer ago than the grace period
+    — except when the caller explicitly asked for status=Closed, because
     then they have said what they want and should get all of it.
     """
-    query = search.strip().lower()
-    show_all_closed = status_filter == "Closed"
-    result = []
-    for t in tickets:
-        if hide_archived and not show_all_closed and _is_archived(t):
-            continue
-        if view == "My Tickets" and t.requester.lower() != current_name:
-            continue
-        if view == "Assigned To Me" and t.technician.lower() != current_name:
-            continue
-        if view == "Unassigned" and (t.technician or "").strip():
-            continue
-        if status_filter != "All" and t.status != status_filter:
-            continue
-        if priority_filter != "All" and t.priority != priority_filter:
-            continue
-        if query:
-            hay = f"{t.title} {t.requester} {t.technician} {t.description}".lower()
-            if query not in hay:
-                continue
-        result.append(t)
-    return result
+    q = _live(db)
+    name = (current_name or "").lower()
+
+    if hide_archived and status_filter != "Closed":
+        # The Python version treated a Closed ticket with no closed_at
+        # as archived, on the grounds that undated history should not
+        # sit in the live queue forever. Preserved exactly.
+        cutoff = _days_ago_iso(CLOSED_GRACE_DAYS)
+        q = q.filter(or_(
+            TicketDB.status != "Closed",
+            and_(TicketDB.closed_at != "", TicketDB.closed_at >= cutoff),
+        ))
+
+    if view == "My Tickets":
+        q = q.filter(func.lower(TicketDB.requester) == name)
+    elif view == "Assigned To Me":
+        q = q.filter(func.lower(TicketDB.technician) == name)
+    elif view == "Unassigned":
+        q = q.filter(or_(TicketDB.technician == "",
+                         TicketDB.technician.is_(None)))
+
+    if status_filter != "All":
+        q = q.filter(TicketDB.status == status_filter)
+    if priority_filter != "All":
+        q = q.filter(TicketDB.priority == priority_filter)
+
+    term = (search or "").strip().lower()
+    if term:
+        # The fields are concatenated with spaces between them, exactly
+        # as the Python version built its haystack, so a search that
+        # spans two fields behaves the same way it did.
+        haystack = func.lower(
+            TicketDB.title + " " + TicketDB.requester + " "
+            + TicketDB.technician + " " + TicketDB.description
+        )
+        q = q.filter(haystack.like(f"%{term}%"))
+
+    return q
+
+
+def _ordered(q, sort: str, direction: str):
+    """Apply a sort, always with a tiebreak.
+
+    Without the id tiebreak, two tickets with the same priority can come
+    back in either order from one page to the next, so a row can appear
+    on page 1 and again on page 2 while another is never shown at all.
+    Pagination without a total order is pagination that loses rows.
+    """
+    column = SORTS.get(sort, TicketDB.id)
+    if direction == "desc":
+        return q.order_by(column.desc(), TicketDB.id.desc())
+    return q.order_by(column.asc(), TicketDB.id.asc())
 
 
 # ── Ticket references ───────────────────────────────────────────── #
@@ -261,7 +342,7 @@ def generate_ticket_ref(db: Session, attempts: int = 12) -> str:
 
     # Astronomically unlikely unless the space is nearly full. Falling back to
     # the row id keeps ticket creation working rather than failing outright.
-    fallback = db.query(TicketDB).count() + 1
+    fallback = tally(db.query(TicketDB)) + 1
     return f"{REF_PREFIX}{fallback:04d}"
 
 
@@ -278,6 +359,50 @@ def backfill_ticket_refs(db: Session) -> int:
     if missing:
         db.commit()
     return len(missing)
+
+
+def tally(q) -> int:
+    """Count the rows a tenant-scoped query would return.
+
+    Query.count() is WRONG on any table that inherits TenantMixin, and
+    wrong in the direction that leaks. It builds
+
+        SELECT count(*) FROM (SELECT ... ) AS anon
+
+    and the with_loader_criteria filter that database.py installs does
+    not reach inside that wrapper, so the count is taken across every
+    company. Measured on the demo data: each company has exactly one
+    admin, and db.query(UserDB).filter(role == "Both").count() returns
+    two from either company.
+
+    That is not only a disclosure. The guard that stops a company
+    removing its last administrator counts admins, so with the leak a
+    company with one admin reads as a company with two, and the guard
+    opens.
+
+    with_entities(func.count()) keeps the criteria, because the count
+    is then part of the same SELECT rather than a wrapper around it.
+
+    Non-tenant tables — organizations, sales_enquiries, platform_audit,
+    rate_limits — are unaffected and may use .count() freely.
+    """
+    # func.count() with no argument counts rows of "whatever this
+    # query is", which is not a reference to the model — and the
+    # criteria is attached to the MODEL. Counting an actual column of
+    # the entity keeps it in the statement. This is the same trap as
+    # Query.count(), one level down, and it costs the same two rows.
+    # It has to be the MAPPED ATTRIBUTE (TicketDB.id), not the raw
+    # Column (tickets.c.id) and not a bare func.count(). Only the
+    # mapped attribute carries the entity that with_loader_criteria is
+    # attached to; the other two produce a statement the filter has
+    # nothing to attach to, and the count silently spans companies
+    # again. Three forms, one correct, and the two wrong ones look
+    # identical in the result until a second company exists.
+    entity = q.column_descriptions[0]["entity"]
+    pk_name = sa_inspect(entity).primary_key[0].key
+    return (q.order_by(None)
+             .with_entities(func.count(getattr(entity, pk_name)))
+             .scalar()) or 0
 
 
 def _live(db: Session):
@@ -623,7 +748,7 @@ def register(body: UserCreate, db: Session = Depends(get_db)):
 
     # Whoever creates a company administers it. Without this a new customer
     # would sign up and have nobody able to manage them.
-    is_first_user = founding or db.query(UserDB).count() == 0
+    is_first_user = founding or tally(db.query(UserDB)) == 0
     role = "Both" if is_first_user else "Requester"
 
     if founding:
@@ -908,27 +1033,13 @@ def resend_verification_code(body: ResendCodeRequest, db: Session = Depends(get_
 RESET_CODE_TTL_MINUTES = int(os.environ.get("RESET_CODE_TTL_MINUTES", "20"))
 RESET_MAX_ATTEMPTS = int(os.environ.get("RESET_MAX_ATTEMPTS", "5"))
 
-# Per-client throttles. In memory, like the sales-enquiry limiter: one
-# process, and losing the counters on restart is an acceptable price for
-# not adding a table to defend a form nobody is attacking yet.
 RECOVERY_WINDOW_MINUTES = 60
 RECOVERY_MAX_PER_WINDOW = 5
-_recovery_attempts: dict = {}
 
 
-def _recovery_throttled(request: Request) -> bool:
-    now = utc_now()
-    key = _client_key(request)
-    recent = [
-        t for t in _recovery_attempts.get(key, [])
-        if (now - t).total_seconds() < RECOVERY_WINDOW_MINUTES * 60
-    ]
-    if len(recent) >= RECOVERY_MAX_PER_WINDOW:
-        _recovery_attempts[key] = recent
-        return True
-    recent.append(now)
-    _recovery_attempts[key] = recent
-    return False
+def _recovery_throttled(request: Request, db: Session) -> bool:
+    return _rate_limited(db, "recovery", _client_key(request),
+                         RECOVERY_MAX_PER_WINDOW, RECOVERY_WINDOW_MINUTES)
 
 
 def _recoverable(user: UserDB) -> bool:
@@ -987,7 +1098,7 @@ def forgot_password(body: ForgotPasswordRequest, request: Request,
                    "code is on its way.",
     }
 
-    if _recovery_throttled(request):
+    if _recovery_throttled(request, db):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many recovery requests. Try again in an hour.",
@@ -1096,7 +1207,7 @@ def forgot_username(body: ForgotUsernameRequest, request: Request,
                    "are on their way.",
     }
 
-    if _recovery_throttled(request):
+    if _recovery_throttled(request, db):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many recovery requests. Try again in an hour.",
@@ -1274,7 +1385,7 @@ def update_user_role(user_id: int, body: UserRoleUpdate,
         raise HTTPException(status_code=404, detail="User not found")
 
     if user.id == current_user.id and body.role != "Both":
-        admin_count = db.query(UserDB).filter(UserDB.role == "Both").count()
+        admin_count = tally(db.query(UserDB).filter(UserDB.role == "Both"))
         if admin_count <= 1:
             raise HTTPException(
                 status_code=400,
@@ -1329,7 +1440,7 @@ def delete_user(user_id: int, db: Session = Depends(get_db),
         raise HTTPException(status_code=404, detail="User not found")
 
     if user.role == "Both":
-        admin_count = db.query(UserDB).filter(UserDB.role == "Both").count()
+        admin_count = tally(db.query(UserDB).filter(UserDB.role == "Both"))
         if admin_count <= 1:
             raise HTTPException(
                 status_code=400, detail="Cannot delete the only remaining admin"
@@ -1346,7 +1457,8 @@ def delete_user(user_id: int, db: Session = Depends(get_db),
             f"[{now}] Unassigned automatically: user '{user.name}' was deleted"
         ]
 
-    requested_count = _live(db).filter(TicketDB.requester == user.name).count()
+    requested_count = tally(
+        _live(db).filter(TicketDB.requester == user.name))
 
     db.delete(user)
     db.commit()
@@ -1394,7 +1506,6 @@ _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 # Redeem attempts per user, to stop anyone grinding through the code space.
 # In-memory is fine for a single-process server; it resets on restart.
-_redeem_attempts: dict = {}
 MAX_REDEEM_ATTEMPTS = 10
 REDEEM_WINDOW_MINUTES = 15
 
@@ -1486,15 +1597,11 @@ def redeem_invite(body: InviteRedeem, db: Session = Depends(get_db),
     Requires being signed in, so a code alone is useless to an anonymous
     attacker, and every redemption is attributable.
     """
-    # Rate limit per account
-    now = utc_now()
-    key = current_user.id
-    attempts = [
-        t for t in _redeem_attempts.get(key, [])
-        if (now - t).total_seconds() < REDEEM_WINDOW_MINUTES * 60
-    ]
-    if len(attempts) >= MAX_REDEEM_ATTEMPTS:
-        _redeem_attempts[key] = attempts
+    # Rate limit per account, counting only failures: somebody
+    # redeeming codes successfully is not what this guards against.
+    throttle_key = str(current_user.id)
+    if _rate_limited(db, "redeem", throttle_key, MAX_REDEEM_ATTEMPTS,
+                     REDEEM_WINDOW_MINUTES, record=False):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many attempts. Try again in {REDEEM_WINDOW_MINUTES} minutes.",
@@ -1504,8 +1611,8 @@ def redeem_invite(body: InviteRedeem, db: Session = Depends(get_db),
     invite = db.query(InviteCodeDB).filter(InviteCodeDB.code == code).first()
 
     if not invite or _invite_state(invite) != "active":
-        attempts.append(now)
-        _redeem_attempts[key] = attempts
+        _rate_limited(db, "redeem", throttle_key, MAX_REDEEM_ATTEMPTS,
+                      REDEEM_WINDOW_MINUTES)
         detail = "That code is not valid."
         if invite:
             state = _invite_state(invite)
@@ -1518,8 +1625,8 @@ def redeem_invite(body: InviteRedeem, db: Session = Depends(get_db),
 
     # If the code names someone, only they may use it
     if invite.target_user and invite.target_user != current_user.name:
-        attempts.append(now)
-        _redeem_attempts[key] = attempts
+        _rate_limited(db, "redeem", throttle_key, MAX_REDEEM_ATTEMPTS,
+                      REDEEM_WINDOW_MINUTES)
         raise HTTPException(
             status_code=403,
             detail="That code was issued to a different account.",
@@ -1666,34 +1773,54 @@ def delete_article(article_id: int, db: Session = Depends(get_db),
 
 @app.get("/stats")
 def get_stats(db: Session = Depends(get_db), _: UserDB = Depends(get_current_user)):
-    everything = _live(db).all()
+    # Counted by the database rather than in Python.
+    #
+    # This used to be `_live(db).all()` followed by a loop, which meant
+    # the dashboard pulled every ticket in the company across the wire
+    # to produce eight numbers and a list of eight rows. The response
+    # was always small; the work behind it was not, and it grew with
+    # the company. See PERFORMANCE.md.
+    #
+    # A ticket that has moved to the archive is out of the working set,
+    # so it leaves every counter here rather than just the Closed one.
+    # Draining only Closed would leave Total disagreeing with its own
+    # breakdown, which reads as a bug. The archived figure is reported
+    # separately so the history is still visible from the dashboard.
+    cutoff = _days_ago_iso(CLOSED_GRACE_DAYS)
+    is_archived = and_(
+        TicketDB.status == "Closed",
+        or_(TicketDB.closed_at == "", TicketDB.closed_at < cutoff),
+    )
+    live = _live(db).filter(~is_archived)
+    today = utc_now_iso()[:10]
 
-    # A ticket that has moved to the archive is out of the working set, so it
-    # leaves every counter here rather than just the Closed one. Draining only
-    # Closed would leave Total disagreeing with its own breakdown, which reads
-    # as a bug. The archived figure is reported separately so the history is
-    # still visible from the dashboard.
-    tickets  = [t for t in everything if not _is_archived(t)]
-    archived = len(everything) - len(tickets)
-    today    = utc_now_iso()[:10]
+    total = tally(live)
+    archived = tally(_live(db).filter(is_archived))
 
-    by_status   = {"Open": 0, "In Progress": 0, "Closed": 0}
-    by_priority = {"High": 0, "Medium": 0, "Low": 0}
-    by_category = {}
-    overdue = 0
+    def group(column, keys=None):
+        rows = dict(
+            live.with_entities(column, func.count(TicketDB.id))
+                .group_by(column).all()
+        )
+        if keys is None:
+            return {k: v for k, v in rows.items() if k}
+        # Keep every expected key present and ordered, so a status with
+        # no tickets reads as 0 rather than vanishing from the chart.
+        return {k: rows.get(k, 0) for k in keys}
 
-    for t in tickets:
-        if t.status   in by_status:   by_status[t.status]     += 1
-        if t.priority in by_priority: by_priority[t.priority] += 1
-        if t.category:
-            by_category[t.category] = by_category.get(t.category, 0) + 1
-        if t.due_date and t.due_date < today and t.status != "Closed":
-            overdue += 1
+    by_status = group(TicketDB.status, ("Open", "In Progress", "Closed"))
+    by_priority = group(TicketDB.priority, ("High", "Medium", "Low"))
+    by_category = group(TicketDB.category)
 
-    recent = sorted(tickets, key=lambda x: x.updated_at or "", reverse=True)[:8]
+    overdue = tally(live.filter(TicketDB.due_date != "",
+                                TicketDB.due_date < today,
+                                TicketDB.status != "Closed"))
+
+    recent = (live.order_by(TicketDB.updated_at.desc(), TicketDB.id.desc())
+                  .limit(8).all())
 
     return {
-        "total":       len(tickets),
+        "total":       total,
         "archived":    archived,
         "grace_days":  CLOSED_GRACE_DAYS,
         "by_status":   by_status,
@@ -1721,21 +1848,43 @@ def get_stats(db: Session = Depends(get_db), _: UserDB = Depends(get_current_use
 def export_csv(search: str = Query(""), status_filter: str = Query("All"),
                priority_filter: str = Query("All"), view: str = Query("All Tickets"),
                db: Session = Depends(get_db), current_user: UserDB = Depends(get_current_user)):
-    tickets = _apply_filters(_live(db).all(), search, status_filter,
-                             priority_filter, view, current_user.name.lower())
-    output = io.StringIO()
-    w = csv.writer(output)
-    w.writerow(["reference", "title", "description", "status", "priority", "category",
-                "created_at", "updated_at", "requester", "technician", "due_date",
-                "survey", "history"])
-    for t in tickets:
-        survey_txt = "; ".join(f"{k}: {v}" for k, v in (t.survey or {}).items() if v)
-        w.writerow([fmt_id(t), t.title, t.description, t.status, t.priority,
-                    t.category or "", t.created_at, t.updated_at, t.requester,
-                    t.technician, t.due_date, survey_txt, " | ".join(t.history or [])])
-    output.seek(0)
-    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
-                             headers={"Content-Disposition": "attachment; filename=tickets.csv"})
+    q = _ordered(_filtered(db, search, status_filter, priority_filter, view,
+                           current_user.name.lower()), "id", "asc")
+
+    def rows():
+        """Generate the file a chunk at a time.
+
+        An export is the one place a caller genuinely wants every
+        matching row, so there is no page here. What there is instead is
+        a generator and yield_per: rows arrive from the database in
+        batches, each is written and handed to the client, and the whole
+        result set is never resident at once. The previous version built
+        the entire CSV as one string in memory before sending a byte of
+        it, which for a large company is tens of megabytes of string
+        held while the client waits.
+        """
+        buffer = io.StringIO()
+        w = csv.writer(buffer)
+        w.writerow(["reference", "title", "description", "status",
+                    "priority", "category", "created_at", "updated_at",
+                    "requester", "technician", "due_date", "survey",
+                    "history"])
+        yield buffer.getvalue()
+
+        for t in q.yield_per(500):
+            buffer.seek(0)
+            buffer.truncate(0)
+            survey_txt = "; ".join(f"{k}: {v}"
+                                   for k, v in (t.survey or {}).items() if v)
+            w.writerow([fmt_id(t), t.title, t.description, t.status,
+                        t.priority, t.category or "", t.created_at,
+                        t.updated_at, t.requester, t.technician, t.due_date,
+                        survey_txt, " | ".join(t.history or [])])
+            yield buffer.getvalue()
+
+    return StreamingResponse(
+        rows(), media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=tickets.csv"})
 
 
 # ═══════════════════════════ Chat ═══════════════════════════ #
@@ -1821,7 +1970,7 @@ def _unread_for(db: Session, convo: ConversationDB, user: UserDB) -> int:
            .filter(MessageDB.sender != user.name))
     if mark:
         q = q.filter(MessageDB.created_at > mark)
-    return q.count()
+    return tally(q)
 
 
 def _decorate(db: Session, convo: ConversationDB, user: UserDB) -> ConversationOut:
@@ -2370,12 +2519,38 @@ def purge_deleted(db: Session = Depends(get_db),
     return {"ok": True, "purged": count, "retention_days": TRASH_RETENTION_DAYS}
 
 
-@app.get("/tickets", response_model=List[TicketOut])
+@app.get("/tickets", response_model=TicketPage)
 def list_tickets(search: str = Query(""), status_filter: str = Query("All"),
-                 priority_filter: str = Query("All"), view: str = Query("All Tickets"),
-                 db: Session = Depends(get_db), current_user: UserDB = Depends(get_current_user)):
-    return _apply_filters(_live(db).all(), search, status_filter,
-                          priority_filter, view, current_user.name.lower())
+                 priority_filter: str = Query("All"),
+                 view: str = Query("All Tickets"),
+                 sort: str = Query("id"), direction: str = Query("asc"),
+                 limit: int = Query(DEFAULT_PAGE, ge=1, le=MAX_PAGE),
+                 offset: int = Query(0, ge=0),
+                 db: Session = Depends(get_db),
+                 current_user: UserDB = Depends(get_current_user)):
+    """One page of the queue, plus how many there are in total.
+
+    The response is an object rather than a bare array. That is a
+    breaking change to this endpoint and it is the right one: a bare
+    array cannot say how many rows it is a page OF, and a caller that
+    cannot see the total cannot draw a pager. The alternative — a count
+    in a header — hides the most important number in the response
+    somewhere most clients never look.
+
+    `total` is the count AFTER filtering, because that is the number the
+    pager needs. The unfiltered total lives in /stats, which is now a
+    handful of aggregates rather than a second copy of the table.
+    """
+    q = _filtered(db, search, status_filter, priority_filter, view,
+                  current_user.name.lower())
+
+    # count() on the filtered query, before ordering and before the
+    # window: one cheap aggregate rather than fetching rows to len().
+    total = tally(q)
+    items = _ordered(q, sort, direction).limit(limit).offset(offset).all()
+
+    return {"items": items, "total": total,
+            "limit": limit, "offset": offset}
 
 
 @app.post("/tickets", response_model=TicketOut, status_code=201)
@@ -2988,9 +3163,84 @@ def set_user_level(user_id: int, body: UserLevelUpdate,
 
 # Submissions per client address. In memory on purpose: the whole point of
 # not storing an IP is not storing an IP, and this forgets on restart.
-_enquiry_attempts: dict = {}
 MAX_ENQUIRIES_PER_WINDOW = 3
 ENQUIRY_WINDOW_MINUTES = 60
+
+
+# ── Throttling ──────────────────────────────────────────────────── #
+
+def _rate_limited(db: Session, bucket: str, client: str,
+                  limit: int, window_minutes: int,
+                  record: bool = True) -> bool:
+    """Count one request against a client's budget. True if over it.
+
+    One statement, so two workers racing on the same key cannot both
+    read 4 and both write 5. The upsert is expressed once and runs on
+    both PostgreSQL and SQLite, which have supported this form of
+    ON CONFLICT ... RETURNING for years.
+
+    An expired window is reset in place rather than deleted first —
+    deleting would need a second statement and reopen the race the
+    upsert exists to close.
+
+    Fails OPEN. If the counter cannot be read or written, the request
+    is allowed. That is the right way round for this application: these
+    throttles protect against nuisance, not against anything that would
+    be catastrophic to let through, and a database hiccup should not
+    lock everybody out of password reset.
+    """
+    now = utc_now()
+    cutoff = (now - timedelta(minutes=window_minutes)).isoformat(
+        timespec="seconds")
+    key = f"{bucket}:{client}"
+
+    # Some throttles count only failures — redeeming an invite code is
+    # one, because a person who keeps succeeding is not the problem the
+    # limit is there for. Those ask the question without answering it.
+    if not record:
+        try:
+            row = db.execute(text("""
+                SELECT hits FROM rate_limits
+                WHERE bucket_key = :key AND window_start >= :cutoff
+            """), {"key": key, "cutoff": cutoff}).scalar()
+        except Exception:
+            return False
+        return bool(row and row >= limit)
+
+    try:
+        hits = db.execute(text("""
+            INSERT INTO rate_limits (bucket_key, window_start, hits)
+            VALUES (:key, :now, 1)
+            ON CONFLICT (bucket_key) DO UPDATE SET
+                hits = CASE WHEN rate_limits.window_start < :cutoff
+                            THEN 1 ELSE rate_limits.hits + 1 END,
+                window_start = CASE WHEN rate_limits.window_start < :cutoff
+                            THEN :now ELSE rate_limits.window_start END
+            RETURNING hits
+        """), {"key": key, "now": now.isoformat(timespec="seconds"),
+               "cutoff": cutoff}).scalar()
+        db.commit()
+    except Exception:
+        db.rollback()
+        return False
+
+    return bool(hits and hits > limit)
+
+
+def _prune_rate_limits(db: Session) -> None:
+    """Drop counters nobody is counting any more.
+
+    Called opportunistically rather than on a schedule: there is no
+    scheduler here, and a table of stale rows costs nothing until it is
+    large. A day is far longer than the longest window.
+    """
+    try:
+        db.execute(text("DELETE FROM rate_limits WHERE window_start < :cut"),
+                   {"cut": (utc_now() - timedelta(days=1)).isoformat(
+                       timespec="seconds")})
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def _client_key(request: Request) -> str:
@@ -3033,20 +3283,17 @@ def create_sales_enquiry(
     if (body.website or "").strip():
         return {"ok": True}
 
-    now = utc_now()
-    key = _client_key(request)
-    recent = [
-        t for t in _enquiry_attempts.get(key, [])
-        if (now - t).total_seconds() < ENQUIRY_WINDOW_MINUTES * 60
-    ]
-    if len(recent) >= MAX_ENQUIRIES_PER_WINDOW:
-        _enquiry_attempts[key] = recent
+    if _rate_limited(db, "enquiry", _client_key(request),
+                     MAX_ENQUIRIES_PER_WINDOW, ENQUIRY_WINDOW_MINUTES):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="That is a few enquiries in a short time. Try again in an hour.",
         )
-    recent.append(now)
-    _enquiry_attempts[key] = recent
+
+    # Nothing schedules cleanup, so the one endpoint anonymous traffic
+    # reaches does it occasionally on the way past.
+    if secrets.randbelow(50) == 0:
+        _prune_rate_limits(db)
 
     enquiry = SalesEnquiryDB(
         full_name=body.full_name,
@@ -3059,7 +3306,7 @@ def create_sales_enquiry(
         timeline=body.timeline,
         country=body.country,
         message=body.message,
-        created_at=now.isoformat(timespec="seconds"),
+        created_at=utc_now_iso(),
     )
     db.add(enquiry)
     db.commit()

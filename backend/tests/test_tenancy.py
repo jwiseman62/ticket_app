@@ -69,7 +69,7 @@ def test_a_ticket_id_from_another_company_is_not_found(client, northwind, globex
     not 'forbidden' — it does not exist. 404 and 403 are both acceptable;
     200 is the bug.
     """
-    globex_tickets = client.get("/tickets", headers=globex).json()
+    globex_tickets = client.get("/tickets", headers=globex).json()["items"]
     assert globex_tickets, "Globex should have seeded tickets to try to steal"
     victim = globex_tickets[0]["id"]
 
@@ -93,7 +93,7 @@ def test_id_addressed_operations_are_scoped(client, northwind, globex, method, s
     An update or a delete that finds the row before checking the company
     would be just as much of a leak, and a quieter one.
     """
-    victim = client.get("/tickets", headers=globex).json()[0]["id"]
+    victim = client.get("/tickets", headers=globex).json()["items"][0]["id"]
     url = f"/tickets/{victim}{suffix}"
 
     body = {"body": "probe"} if suffix == "/comments" else {"status": "Closed"}
@@ -122,7 +122,7 @@ def test_a_token_cannot_be_pointed_at_another_company(client):
     tickets = client.get(
         "/tickets",
         headers={"Authorization": f"Bearer {globex_token}"},
-    ).json()
+    ).json()["items"]
 
     assert tickets, "Globex should see its own tickets"
     assert all(GLOBEX_MARKER.search(t["title"]) for t in tickets), (
@@ -169,3 +169,58 @@ def test_crossing_deliberately_is_possible_and_must_say_why(client):
                 pass
     finally:
         db.close()
+
+
+# ── Counting ────────────────────────────────────────────────────── #
+
+def test_counts_do_not_span_companies(client, northwind, globex):
+    """Query.count() silently ignores the tenancy filter.
+
+    It wraps the query — SELECT count(*) FROM (SELECT ...) — and the
+    with_loader_criteria that database.py installs does not reach
+    inside the wrapper. Every count taken that way is therefore across
+    all companies, which is a disclosure, and worse: the guard that
+    stops a company removing its last administrator counts admins, so
+    a company with one admin read as a company with two and the guard
+    opened.
+
+    main.tally() is the correct form, and this pins all three of the
+    incorrect ones so nobody reintroduces them by writing the obvious
+    thing.
+    """
+    from sqlalchemy import func
+    import main
+    from database import SessionLocal, set_current_org
+    from models import UserDB
+
+    db = SessionLocal()
+    try:
+        set_current_org(db, 1)
+        q = db.query(UserDB).filter(UserDB.role == "Both")
+        actual = len(q.all())
+
+        assert main.tally(q) == actual
+
+        # The ways that look right and are not.
+        assert q.count() != actual or actual == 0, (
+            "Query.count() agreeing here means the fixture has only one "
+            "company and this test is no longer testing anything")
+        assert q.with_entities(func.count()).scalar() != actual or actual == 0
+    finally:
+        db.close()
+
+
+def test_the_last_admin_guard_sees_only_its_own_company(client, northwind):
+    """The consequence of the bug above, at the level people feel it.
+
+    Northwind has exactly one admin. Demoting them must be refused,
+    and was not while the count could see Globex's admin too.
+    """
+    users = client.get("/users", headers=northwind).json()
+    admins = [u for u in users if u["role"] == "Both"]
+    assert len(admins) == 1, "fixture expects exactly one Northwind admin"
+
+    r = client.put(f"/users/{admins[0]['id']}/role", headers=northwind,
+                     json={"role": "Requester"})
+    assert r.status_code == 400, (
+        f"the last admin was demoted: {r.status_code} {r.text[:120]}") 

@@ -39,19 +39,14 @@ def mail(monkeypatch):
 
     monkeypatch.setattr(main, "email_configured", lambda: True)
     monkeypatch.setattr(main, "send_notification", capture)
-    # The throttle is module state and would otherwise leak between
-    # tests in whatever order they happen to run.
-    main._recovery_attempts.clear()
+    # conftest clears the throttle table around every test.
     yield outbox
-    main._recovery_attempts.clear()
 
 
 @pytest.fixture
 def no_mail(monkeypatch):
     monkeypatch.setattr(main, "email_configured", lambda: False)
-    main._recovery_attempts.clear()
     yield
-    main._recovery_attempts.clear()
 
 
 def _register(client, company, username, email):
@@ -360,4 +355,4 @@ def test_username_lookup_returns_nothing_in_the_body(client, mail, twins):
     alpha, _ = twins
     r = client.post("/auth/forgot-username", json={"email": alpha["email"]})
     assert "jsmith" not in r.text
-    assert alpha["company"] not in r.text
+    assert alpha["company"] not in r.text 

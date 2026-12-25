@@ -111,3 +111,29 @@ def nw_user(auth):
 @pytest.fixture(scope="session")
 def nw_tech(auth):
     return auth(NORTHWIND, "demo.tech")
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Throttle counters live in a table now, not in a module dict.
+
+    They are shared state either way, so they still have to be cleared
+    between tests — otherwise a test's result depends on how many
+    requests the tests before it happened to make. Autouse and in
+    conftest, so no test file has to remember.
+    """
+    from database import SessionLocal
+    from sqlalchemy import text
+
+    def clear():
+        db = SessionLocal()
+        try:
+            db.execute(text("DELETE FROM rate_limits"))
+            db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
+
+    clear()
+    yield
+    clear()

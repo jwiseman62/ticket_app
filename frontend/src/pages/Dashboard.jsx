@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import * as api from '../api.js'
@@ -11,8 +11,6 @@ import { ticketRef } from '../utils/tickets.js'
 
 const STATUS_OPTIONS   = ['Open', 'In Progress', 'Closed']
 const PRIORITY_OPTIONS = ['Low', 'Medium', 'High']
-const PRANK = { High: 0, Medium: 1, Low: 2 }
-const SRANK = { Open: 0, 'In Progress': 1, Closed: 2 }
 
 const SEEN_KEY = 'ticketsLastSeen'
 
@@ -23,20 +21,19 @@ function prioClass(t) {
   return 'prio-medium'
 }
 
-function sortList(list, key, asc) {
-  return [...list].sort((a, b) => {
-    let av, bv
-    if      (key === 'id')        { av = a.id;                      bv = b.id }
-    else if (key === 'status')    { av = SRANK[a.status] ?? 9;       bv = SRANK[b.status] ?? 9 }
-    else if (key === 'priority')  { av = PRANK[a.priority] ?? 9;     bv = PRANK[b.priority] ?? 9 }
-    else if (key === 'due_date')  { av = a.due_date || '9999';       bv = b.due_date || '9999' }
-    else if (key === 'stale')     { av = a.updated_at || '';         bv = b.updated_at || '' }
-    else                          { av = a[key];                     bv = b[key] }
-    if (av < bv) return asc ? -1 : 1
-    if (av > bv) return asc ? 1 : -1
-    return 0
-  })
-}
+/* Sorting happens on the server now.
+ *
+ * It has to. The list is one page of the queue, and sorting a page
+ * orders the fifty rows you happen to be holding — so "highest
+ * priority first" would mean "the highest priority among these fifty",
+ * which is worse than not sorting at all because it looks right.
+ *
+ * The PRANK and SRANK maps that ranked priority and status here are
+ * gone with it; their equivalents are SORTS in main.py, which is the
+ * only place that now needs to know High comes before Medium.
+ */
+
+const PAGE_SIZE = 50
 
 /** Track which tickets changed since the user last opened them (local only). */
 function loadSeen() {
@@ -63,6 +60,13 @@ export default function Dashboard() {
   const { user } = useAuth()
   const toast    = useToast()
   const navigate = useNavigate()
+  /* Which ticket is open, read from the URL rather than held here.
+   *
+   * At /tickets this is undefined and nothing is marked. At /tickets/42,
+   * and only when the split layout is showing, row 42 is marked as the
+   * one being read — without it the pane changes and nothing in the list
+   * says which row you are looking at. */
+  const { id: openId } = useParams()
 
   const defaultView = user.role === 'Requester'  ? 'My Tickets'
                     : user.role === 'Technician' ? 'Assigned To Me'
@@ -77,6 +81,7 @@ export default function Dashboard() {
 
   const [tickets,  setTickets]  = useState([])
   const [total,    setTotal]    = useState(0)
+  const [offset,   setOffset]   = useState(0)
   const [loading,  setLoading]  = useState(true)
   const [claiming, setClaiming] = useState(null)
   const [seen,     setSeen]     = useState(loadSeen)
@@ -86,29 +91,39 @@ export default function Dashboard() {
   const fetchTickets = useCallback(async () => {
     setLoading(true)
     try {
-      const [all, filtered] = await Promise.all([
-        api.listTickets(),
-        api.listTickets({
-          search, status_filter: statusFilter,
-          priority_filter: priorityFilter, view,
-        }),
-      ])
-      setTotal(all.length)
-      setTickets(sortList(filtered, sortKey, sortAsc))
+      // One request, not two. This used to fetch the whole queue twice
+      // — once filtered to display, and once unfiltered purely to get
+      // a number for "showing 12 of 40". The server now returns the
+      // count alongside the page, so the second fetch is gone and the
+      // first no longer carries the entire table.
+      const res = await api.listTickets({
+        search, status_filter: statusFilter,
+        priority_filter: priorityFilter, view,
+        sort: sortKey, direction: sortAsc ? 'asc' : 'desc',
+        limit: PAGE_SIZE, offset,
+      })
+      setTickets(res.items)
+      setTotal(res.total)
     } catch (err) {
       toast.error(err.message)
     } finally {
       setLoading(false)
     }
-  }, [search, statusFilter, priorityFilter, view, sortKey, sortAsc, toast])
+  }, [search, statusFilter, priorityFilter, view, sortKey, sortAsc,
+      offset, toast])
 
   useEffect(() => { fetchTickets() }, [fetchTickets])
+
+  // Staying on page 4 after narrowing a search to six results shows an
+  // empty list and looks like the search found nothing.
+  useEffect(() => {
+    setOffset(0)
+  }, [search, statusFilter, priorityFilter, view, sortKey, sortAsc])
 
   function handleSort(key) {
     const nextAsc = key === sortKey ? !sortAsc : key !== 'stale'
     setSortKey(key)
     setSortAsc(nextAsc)
-    setTickets((prev) => sortList(prev, key, nextAsc))
   }
 
   function arrow(key) { return sortKey === key ? (sortAsc ? ' ▲' : ' ▼') : '' }
@@ -276,7 +291,10 @@ export default function Dashboard() {
       {/* ── Count, sort, export ── */}
       <div className="tl-toolbar">
         <span className="tl-count">
-          {loading ? 'Loading…' : <>Showing <strong>{tickets.length}</strong> of {total}</>}
+          {loading ? 'Loading…' : total === 0 ? 'No tickets' : (
+            <>Showing <strong>{offset + 1}–{offset + tickets.length}</strong>
+              {' '}of {total}</>
+          )}
         </span>
         <div className="tl-toolbar-right">
           <div className="sort-controls">
@@ -307,7 +325,7 @@ export default function Dashboard() {
             return (
               <li
                 key={t.id}
-                className={`tl-row ${prioClass(t)}`}
+                className={`tl-row ${prioClass(t)} ${String(t.id) === openId ? 'is-open' : ''}`}
                 onClick={() => openTicket(t)}
               >
                 <div className="tl-row-main">
@@ -380,6 +398,35 @@ export default function Dashboard() {
             )
           })}
         </ul>
+      )}
+
+      {/* ── Pager ──
+          Only drawn when there is more than one page, so the common case
+          — a company with a handful of open tickets — looks exactly as
+          it did before any of this. */}
+      {total > PAGE_SIZE && (
+        <nav className="tl-pager" aria-label="Ticket pages">
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            disabled={offset === 0 || loading}
+          >
+            ← Newer
+          </button>
+
+          <span className="tl-pager-count">
+            Page {Math.floor(offset / PAGE_SIZE) + 1} of{' '}
+            {Math.ceil(total / PAGE_SIZE)}
+          </span>
+
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setOffset(offset + PAGE_SIZE)}
+            disabled={offset + PAGE_SIZE >= total || loading}
+          >
+            Older →
+          </button>
+        </nav>
       )}
 
       {/* Closed tickets drop off this list after 24 hours. Saying where they

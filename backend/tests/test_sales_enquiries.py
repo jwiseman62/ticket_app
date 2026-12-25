@@ -33,18 +33,6 @@ def enquiry(**overrides):
     return body
 
 
-@pytest.fixture(autouse=True)
-def _reset_rate_limit():
-    """The limiter is module-level and in memory, so it leaks between tests.
-
-    Clearing it per test means each one starts from a known position
-    instead of depending on how many enquiries the tests before it posted.
-    """
-    main._enquiry_attempts.clear()
-    yield
-    main._enquiry_attempts.clear()
-
-
 @pytest.fixture
 def vendor(client, auth):
     """An account that runs the platform, which is who enquiries belong to.

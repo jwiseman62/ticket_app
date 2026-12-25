@@ -454,6 +454,36 @@ class SalesEnquiryDB(Base):
     handled_by:    Mapped[str] = mapped_column(String, default="")
 
 
+class RateLimitDB(Base):
+    """Counters for the per-client throttles.
+
+    In a table rather than a dict because a dict lives in one Python
+    process. The moment the application runs with two uvicorn workers,
+    or two instances behind a load balancer, each process keeps its own
+    counters and the effective limit is multiplied by the number of
+    processes — silently, and in the direction that favours whoever is
+    abusing the endpoint.
+
+    Not tenant scoped: a throttle is keyed on a client, usually before
+    anyone has signed in, so there is no company to scope it to.
+
+    The cost is one upsert per throttled request. That is only
+    acceptable because the throttled endpoints are the rare ones —
+    sign-up, password reset, redeeming a code, submitting an enquiry —
+    and never the hot paths. Putting this in front of /tickets would be
+    a different and much worse trade.
+    """
+    __tablename__ = "rate_limits"
+
+    # "<bucket>:<client>", e.g. "recovery:203.0.113.9".
+    bucket_key:   Mapped[str] = mapped_column(String, primary_key=True)
+    # Start of the window this count belongs to. A window that has
+    # expired is not deleted; the next request through resets it in
+    # place, which keeps the whole operation a single statement.
+    window_start: Mapped[str] = mapped_column(String, default="", index=True)
+    hits:         Mapped[int] = mapped_column(Integer, default=0)
+
+
 class PlatformAuditDB(Base):
     """Every change a platform owner makes to a customer company.
 
@@ -1170,6 +1200,19 @@ class PlatformCompanyOut(BaseModel):
     # The most recent ticket activity in the company, as a timestamp. Lets
     # the console show "quiet for three months" without reading anything.
     last_activity: str
+
+
+class TicketPage(BaseModel):
+    """One page of the queue.
+
+    `total` counts everything matching the filters, not the page, so a
+    client can draw "showing 1-50 of 4,812" and know whether there is a
+    next page without asking for one.
+    """
+    items: List[TicketOut]
+    total: int
+    limit: int
+    offset: int
 
 
 class PendingCompanyOut(BaseModel):

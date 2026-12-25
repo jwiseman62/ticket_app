@@ -1,5 +1,5 @@
 """The ticket lifecycle, and the rules about who may move it along."""
-import pytest # pyright: ignore[reportMissingImports]
+import pytest
 
 from conftest import NORTHWIND
 
@@ -86,14 +86,14 @@ def test_deleting_is_reversible(client, northwind, nw_tech, ticket):
 
     assert client.delete(f"/tickets/{tid}", headers=nw_tech).status_code in (200, 204)
 
-    live = client.get("/tickets", headers=nw_tech).json()
+    live = client.get("/tickets", headers=nw_tech).json()["items"]
     assert tid not in [t["id"] for t in live], "a deleted ticket must leave the queue"
 
     trash = client.get("/tickets/trash", headers=northwind).json()
     assert tid in [t["id"] for t in trash], "and it must be findable in the trash"
 
     assert client.post(f"/tickets/{tid}/restore", headers=northwind).status_code == 200
-    back = client.get("/tickets", headers=nw_tech).json()
+    back = client.get("/tickets", headers=nw_tech).json()["items"]
     assert tid in [t["id"] for t in back], "restoring must put it back on the queue"
 
 

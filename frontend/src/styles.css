@@ -6620,3 +6620,30 @@ html[data-standalone] .navbar {
 }
 
 .link-button:hover { text-decoration: underline; }
+
+
+/* ── Ticket list pager ────────────────────────────────────────────────
+   Drawn only when the queue is longer than one page. Centred rather
+   than pushed to one side: with two buttons and a count between them,
+   the count is the thing being read and it belongs in the middle. */
+
+.tl-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin: 1rem 0 .25rem;
+}
+
+.tl-pager-count {
+  font-size: .8rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 8rem;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .tl-pager { gap: .5rem; }
+  .tl-pager .btn { flex: 1; }
+}
