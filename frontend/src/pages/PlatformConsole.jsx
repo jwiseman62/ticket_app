@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../api.js'
+import { plural } from '../utils/text.js'
 
 /**
  * The vendor's console: every customer company at a glance.
@@ -409,11 +410,14 @@ export default function PlatformConsole() {
 
       {overview && (
         <section className="pl-stats" aria-label="Totals">
-          <Stat label="Companies" value={overview.companies} />
+          <Stat label={plural(overview.companies, 'Company', 'Companies')}
+                value={overview.companies} />
           <Stat label="Suspended" value={overview.companies_suspended}
                 tone={overview.companies_suspended ? 'off' : undefined} />
-          <Stat label="People" value={overview.users} />
-          <Stat label="Tickets" value={overview.tickets} />
+          <Stat label={plural(overview.users, 'Person', 'People')}
+                value={overview.users} />
+          <Stat label={plural(overview.tickets, 'Ticket')}
+                value={overview.tickets} />
           <Stat label="Open now" value={overview.tickets_open} />
           {PLANS.map((p) => (
             <Stat key={p} label={`On ${p}`} value={overview.by_plan?.[p] ?? 0} />

@@ -534,7 +534,22 @@ h4, h5, h6 { font-family: var(--font-ui); letter-spacing: -.005em; }
 .users-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .users-table th, .users-table td { text-align: left; padding: .5rem .65rem; border-bottom: 1px solid var(--border); }
 .users-table th { font-weight: 600; color: var(--text-muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; }
-.user-actions { display: flex; gap: .4rem; }
+/* Deliberately NOT a flex container.
+ *
+ * A <td> set to `display: flex` stops being a table cell, so it no longer
+ * stretches to the height of its row: it shrinks to its content and sits
+ * at the top. Invisible while every row is one line tall, and visible in
+ * the one row that is not — the signed-in admin, whose name cell carries
+ * a "YOU" badge, making the row 60px against the usual 44px. The cell
+ * stayed 44px and Reset PW sat 8.6px above the dropdowns beside it.
+ * `align-items: center` does not fix it; it centres inside the short box.
+ *
+ * Left as a real table cell, `vertical-align: middle` applies again and
+ * the buttons centre with the rest of the row at any row height. The
+ * narrow-screen card layout further down makes this cell a flex
+ * container on purpose, and sets its own display, so it is unaffected. */
+.user-actions { white-space: nowrap; }
+.user-actions .btn + .btn { margin-left: .4rem; }
 
 /* ── Form elements ────────────────────────────────────────────────────── */
 
@@ -2373,6 +2388,9 @@ input.input-invalid:focus {
   }
   .users-table td.user-actions::before { flex: 0 0 5rem; }
   .users-table td.user-actions .btn { flex: 1 1 6rem; }
+  /* `gap` spaces them here, so drop the margin the table layout uses —
+     the two together read as double spacing. */
+  .users-table td.user-actions .btn + .btn { margin-left: 0; }
 
   /* The expanding panels span the card, so they keep neither a label nor
      the two-column grid. */

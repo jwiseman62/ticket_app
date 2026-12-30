@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import * as api from '../api.js'
+import { plural } from '../utils/text.js'
 import UserManagement from '../components/UserManagement.jsx'
 import InviteManager  from '../components/InviteManager.jsx'
 import SalesInbox     from '../components/SalesInbox.jsx'
@@ -60,19 +61,27 @@ export default function Admin() {
         <div className="admin-counts">
           <div className="admin-count">
             <span className="admin-count-value">{counts.users}</span>
-            <span className="admin-count-label">Accounts</span>
+            <span className="admin-count-label">
+              {plural(counts.users, 'Account')}
+            </span>
           </div>
           <div className="admin-count">
             <span className="admin-count-value">{counts.techs}</span>
-            <span className="admin-count-label">Technicians</span>
+            <span className="admin-count-label">
+              {plural(counts.techs, 'Technician')}
+            </span>
           </div>
           <div className="admin-count">
             <span className="admin-count-value">{counts.admins}</span>
-            <span className="admin-count-label">Admins</span>
+            <span className="admin-count-label">
+              {plural(counts.admins, 'Admin')}
+            </span>
           </div>
           <div className={`admin-count ${counts.pending > 0 ? 'admin-count-alert' : ''}`}>
             <span className="admin-count-value">{counts.pending}</span>
-            <span className="admin-count-label">Pending requests</span>
+            <span className="admin-count-label">
+              {plural(counts.pending, 'Pending request')}
+            </span>
           </div>
         </div>
       )}

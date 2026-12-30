@@ -206,3 +206,67 @@ test('account recovery is reachable from the sign-in page', async ({ page }) => 
       .toBeGreaterThan(0)
   }
 })
+
+/*
+ * A <td> set to `display: flex` is not a table cell any more, so it stops
+ * stretching to the height of its row and sits at the top of it. That is
+ * invisible while every row is the same single-line height, which is why
+ * it survived: it only showed on the one row that is taller, the signed
+ * -in admin's, whose name cell carries a "YOU" badge. Reset PW sat 8.6px
+ * above the dropdowns beside it.
+ *
+ * The assertion is deliberately geometric rather than a snapshot. What
+ * matters is the relationship between two boxes, and a screenshot test
+ * would fail on every unrelated restyle while missing the next cell that
+ * is quietly made a flex container.
+ */
+test('row actions stay centred, including on a taller row', async ({ page }) => {
+  // Below 860px the table is rebuilt as cards and the actions take a line
+  // of their own, on purpose. There is no row to be centred in there, so
+  // the measurement is meaningless rather than failing.
+  test.skip(
+    (page.viewportSize()?.width ?? 0) <= 860,
+    'the narrow card layout stacks the actions deliberately',
+  )
+
+  await signIn(page)
+  await page.goto('/admin')
+  await page.waitForLoadState('networkidle')
+  await expect(page.locator('.users-table tbody tr').first()).toBeVisible()
+
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll('.users-table tbody tr')].map((tr) => {
+      const select = tr.querySelector('select')
+      const button = tr.querySelector('.user-actions .btn')
+      if (!select || !button) return null
+      const mid = (el) => {
+        const b = el.getBoundingClientRect()
+        return b.top + b.height / 2
+      }
+      return {
+        name: tr.querySelector('td')?.innerText.trim().split('\n')[0],
+        height: tr.getBoundingClientRect().height,
+        offset: mid(button) - mid(select),
+      }
+    }).filter(Boolean))
+
+  expect(rows.length, 'no rows to measure').toBeGreaterThan(1)
+
+  for (const row of rows) {
+    expect(
+      Math.abs(row.offset),
+      `${row.name}: action button is ${row.offset.toFixed(1)}px off the ` +
+      `centre of its ${row.height.toFixed(0)}px row`,
+    ).toBeLessThan(2)
+  }
+
+  // Guard the guard: if every row were the same height the test could
+  // pass while the bug was still there, so assert the tall row exists.
+  const tallest = Math.max(...rows.map((r) => r.height))
+  const shortest = Math.min(...rows.map((r) => r.height))
+  expect(
+    tallest - shortest,
+    'no row is taller than the others, so this test proves nothing — ' +
+    'the "YOU" badge on the signed-in admin used to make one',
+  ).toBeGreaterThan(8)
+})
